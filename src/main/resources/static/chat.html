@@ -335,6 +335,11 @@
         .uiblock td.col-reviews { color: var(--muted); }
         .uiblock td.col-price { color: var(--ok); font-weight: 600; }
 
+        /* ===== A2UI 2.0：卡片动作条 ===== */
+        .uiblock .a2ui2-bar { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px 12px; border-top: 1px solid var(--border); }
+        .uiblock .a2ui2-action { background: transparent; color: var(--muted); border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+        .uiblock .a2ui2-action:hover { color: var(--text); border-color: var(--accent); }
+
         /* ===== A2UI：图表卡片（柱状图 / 饼图） ===== */
         .uiblock .ub-chart { padding: 14px 14px 10px; }
         .uiblock .ub-chart .ub-note { font-size: 12px; color: var(--muted); margin: 8px 4px 0; }
@@ -523,6 +528,7 @@
 </div>
 
 <script src="/js/markdown.js"></script>
+<script src="/js/a2ui2.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const messagesEl = $('messages');
@@ -662,12 +668,49 @@ function isUiJson(s) {
     if (o.type === 'approval' && o.id) return true;
     return false;
 }
+// A2UI 2.0：卡片动作先过服务端白名单，再转成下一次对话里的结构化查询。
+async function dispatchUiAction(action, ui) {
+    try {
+        const resp = await authFetch('/api/agent/ui-actions', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                type: action.type, uiType: ui.type, toolName: action.toolName,
+                arguments: action.arguments, conversationId
+            })
+        });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const result = await resp.json();
+        if (!result.accepted) { addUserMessage('动作被拒绝：' + (result.message || action.type)); return; }
+        if (action.type === 'card.save') {
+            const stored = await authFetch('/api/agent/dashboards', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    title: ui.title || 'Dashboard',
+                    spec: window.A2UI2.serializeDashboard(ui, ui.title)
+                })
+            });
+            if (stored.ok) {
+                const saved = await stored.json();
+                addUserMessage('已保存仪表盘：' + saved.title);
+            }
+            return;
+        }
+        if (result.toolName) {
+            inputEl.value = (ui.title ? ui.title + ' — ' : '')
+                + '按卡片动作 ' + action.type + ' 重新查询：' + JSON.stringify(action.arguments);
+            send();
+        }
+    } catch (err) { addUserMessage('卡片动作失败：' + String(err)); }
+}
 function addUiBlock(ui) {
     if (!ui) return;
-    if (ui.type === 'approval') return addApprovalBlock(ui);
-    if (ui.type === 'chart') return addChartBlock(ui);
-    if (ui.type === 'hybrid') return addHybridBlock(ui);
-    return addTableBlock(ui);
+    let wrap;
+    if (ui.type === 'approval') wrap = addApprovalBlock(ui);
+    else if (ui.type === 'chart') wrap = addChartBlock(ui);
+    else if (ui.type === 'hybrid') wrap = addHybridBlock(ui);
+    else wrap = addTableBlock(ui);
+    if (window.A2UI2 && ui.type !== 'approval') window.A2UI2.enhance(wrap, ui, dispatchUiAction);
+    return wrap;
 }
 // 人在回路审批卡片：用户点「批准」才真正执行工具注册的副作用动作。
 function addApprovalBlock(ui) {
