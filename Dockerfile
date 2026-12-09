@@ -4,6 +4,9 @@ FROM maven:3.9.9-eclipse-temurin-21 AS build
 WORKDIR /build
 COPY pom.xml ./
 COPY src ./src
+# Limen SDK is a pinned submodule; install it before resolving the app dependency.
+COPY libs/limen/sdks/java ./libs/limen/sdks/java
+RUN mvn -B -ntp -f libs/limen/sdks/java/pom.xml -DskipTests install
 RUN mvn -B -ntp -DskipTests package
 
 FROM eclipse-temurin:21-jre-jammy

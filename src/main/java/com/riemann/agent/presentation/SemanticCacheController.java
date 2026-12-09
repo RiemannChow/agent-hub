@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -84,15 +83,15 @@ public class SemanticCacheController {
     }
 
     @PostMapping
-    public Mono<CachedAnswer> cache(
-            @RequestBody CacheRequest request, ServerWebExchange exchange) {
+    public Mono<CachedAnswer> cache(@RequestBody CacheRequest request, ServerWebExchange exchange) {
         String userId = AuthenticatedUser.require(exchange);
         if (request == null || request.vector() == null) {
             return Mono.error(new IllegalArgumentException("vector is required"));
         }
-        String id = request.id() == null || request.id().isBlank()
-                ? UUID.randomUUID().toString()
-                : request.id();
+        String id =
+                request.id() == null || request.id().isBlank()
+                        ? UUID.randomUUID().toString()
+                        : request.id();
         CachedAnswer answer =
                 new CachedAnswer(
                         id,
@@ -137,8 +136,7 @@ public class SemanticCacheController {
     }
 
     @DeleteMapping("/{id}")
-    public Mono<ResponseEntity<Void>> remove(
-            @PathVariable String id, ServerWebExchange exchange) {
+    public Mono<ResponseEntity<Void>> remove(@PathVariable String id, ServerWebExchange exchange) {
         String userId = AuthenticatedUser.require(exchange);
         return Mono.fromCallable(
                 () -> {

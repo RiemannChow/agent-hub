@@ -10,7 +10,6 @@ import com.riemann.agent.infrastructure.feedback.RegressionReport;
 import com.riemann.agent.infrastructure.feedback.RegressionRunner;
 import com.riemann.agent.infrastructure.feedback.UserFeedback;
 import java.util.List;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -53,8 +52,7 @@ public class FeedbackController {
     }
 
     @PostMapping
-    public Mono<EvalCase> record(
-            @RequestBody UserFeedback request, ServerWebExchange exchange) {
+    public Mono<EvalCase> record(@RequestBody UserFeedback request, ServerWebExchange exchange) {
         String userId = AuthenticatedUser.require(exchange);
         return Mono.fromCallable(
                 () -> {
@@ -85,8 +83,7 @@ public class FeedbackController {
     @PostMapping("/regression")
     public Mono<RegressionReport> regression(ServerWebExchange exchange) {
         String userId = AuthenticatedUser.require(exchange);
-        return Mono.fromCallable(
-                () -> runner.run(userId, snapshots.current().version()));
+        return Mono.fromCallable(() -> runner.run(userId, snapshots.current().version()));
     }
 
     @PostMapping("/gate")
@@ -96,7 +93,8 @@ public class FeedbackController {
         if (request == null) {
             return Mono.error(new IllegalArgumentException("body is required"));
         }
-        return Mono.fromCallable(() -> gate.evaluate(request.key(), userId, request.failureThreshold()));
+        return Mono.fromCallable(
+                () -> gate.evaluate(request.key(), userId, request.failureThreshold()));
     }
 
     @GetMapping("/rollbacks")

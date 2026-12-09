@@ -10,6 +10,7 @@ import com.riemann.agent.infrastructure.toolkit.ToolResultGovernor;
 import com.riemann.agent.infrastructure.toolkit.policy.ConstrainAudit;
 import com.riemann.agent.infrastructure.toolkit.policy.ConstrainGate;
 import com.riemann.agent.infrastructure.toolkit.policy.ConstrainedAgentTool;
+import com.riemann.agent.infrastructure.toolkit.policy.LimenDecisionSource;
 import com.riemann.agent.infrastructure.toolkit.tools.SaveMemoryTool;
 import com.riemann.agent.infrastructure.toolkit.tools.SeekBookCountByYearTool;
 import com.riemann.agent.infrastructure.toolkit.tools.SeekBookSearchTool;
@@ -55,7 +56,8 @@ public class AgentConfig {
             @Qualifier("toolExecutionConfig") ExecutionConfig toolExecutionConfig,
             @Value("${agent.toolkit.parallel:true}") boolean parallel,
             ConstrainGate constrainGate,
-            ConstrainAudit constrainAudit) {
+            ConstrainAudit constrainAudit,
+            LimenDecisionSource limenDecisionSource) {
         Toolkit toolkit =
                 new Toolkit(
                         ToolkitConfig.builder()
@@ -78,7 +80,7 @@ public class AgentConfig {
         toolkit.registerTool(saveMemoryTool);
         // 统一包一层执行前门禁：取回框架为每个 @Tool 方法生成的 AgentTool，
         // 换成 ConstrainedAgentTool。这样连「一个类多个工具方法」也自动覆盖。
-        constrainAll(toolkit, constrainGate, constrainAudit);
+        constrainAll(toolkit, constrainGate, constrainAudit, limenDecisionSource);
         return toolkit;
     }
 
@@ -89,20 +91,33 @@ public class AgentConfig {
      * seek_write/commit/discard_sandbox）同样覆盖。
      */
     public static void constrainAll(Toolkit toolkit, ConstrainGate gate, ConstrainAudit audit) {
+        constrainAll(toolkit, gate, audit, null);
+    }
+
+    public static void constrainAll(
+            Toolkit toolkit, ConstrainGate gate, ConstrainAudit audit, LimenDecisionSource limen) {
         for (String name : new java.util.ArrayList<>(toolkit.getToolNames())) {
             io.agentscope.core.tool.AgentTool registered = toolkit.getTool(name);
             if (registered instanceof ConstrainedAgentTool) {
                 continue;
             }
             toolkit.removeTool(name);
-            toolkit.registerAgentTool(new ConstrainedAgentTool(registered, gate, audit));
+            toolkit.registerAgentTool(new ConstrainedAgentTool(registered, gate, audit, limen));
         }
     }
 
     /** 供 A2A 注册器复用：把动态工具也纳入同一道门禁。 */
     public static io.agentscope.core.tool.AgentTool constrain(
             io.agentscope.core.tool.AgentTool delegate, ConstrainGate gate, ConstrainAudit audit) {
-        return new ConstrainedAgentTool(delegate, gate, audit);
+        return constrain(delegate, gate, audit, null);
+    }
+
+    public static io.agentscope.core.tool.AgentTool constrain(
+            io.agentscope.core.tool.AgentTool delegate,
+            ConstrainGate gate,
+            ConstrainAudit audit,
+            LimenDecisionSource limen) {
+        return new ConstrainedAgentTool(delegate, gate, audit, limen);
     }
 
     /**

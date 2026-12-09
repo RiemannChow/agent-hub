@@ -204,6 +204,34 @@ java -jar target/agent-hub-1.0.0.jar --spring.profiles.active=oceanbase
 `http`/`https`/`mailto`、支持任务列表与代码语言标签），并由 `src/test/js/markdown.test.js`
 的 Node 单测覆盖。
 
+## Limen 网关接入
+
+所有工具调用本来就会经过 `ConstrainedAgentTool`。配置 `limen.enabled=true` 后，真实工具执行前还会通过固定版本的 `limen-sdk-java` 子模块把同一次调用提交给 Limen 网关：
+
+- 本地 `ConstrainGate` 拒绝：立即拦截，不发起网络请求。
+- Limen 拒绝：拦截，工具结果里带回原因与 `limen_trace_id`。
+- Limen 升级审批或本地 ASK：仍走工具自带的 `ApprovalService` 审批流程。
+- Limen 放行：工具照常执行。
+
+网关收到的 `session_id = AgentCallContext.conversationId()`，因此跨工具调用的状态保持连续。凭据以 bearer token 发送，SDK 不会记录凭据，也不会自动重试 `POST /v1/invoke`。
+
+| 变量 | 默认值 | 作用 |
+| --- | --- | --- |
+| `LIMEN_ENABLED` | `false` | 开启外部决策步骤 |
+| `LIMEN_BASE_URL` | `http://127.0.0.1:8080` | 网关地址 |
+| `LIMEN_TOKEN` | 空 | Bearer token；留空表示网关未开启鉴权 |
+| `LIMEN_AGENT_ID` | `seek-react-agent` | 网关舰队视图里的 `agent_id` |
+| `LIMEN_FAIL_OPEN` | `false` | 网关不可达时默认拒绝，不要改成 true |
+| `LIMEN_TIMEOUT_MS` | `250` | 决策超时；超时按降级拒绝处理 |
+
+克隆后先构建一次 SDK（它是固定的 git 子模块，不是远端 Maven 制品）：
+
+```bash
+git submodule update --init --recursive
+mvn -f libs/limen/sdks/java/pom.xml -DskipTests install
+mvn verify
+```
+
 ## 项目结构
 
 ```

@@ -26,6 +26,8 @@ jobs:
           # fetch-depth: 0 是 Spotless ratchetFrom=main 的必要条件，
           # 否则无法对比 main 分支、ratchet 失效。
           fetch-depth: 0
+          # Limen Java SDK lives in a pinned submodule and is built as a Maven module.
+          submodules: recursive
 
       # PR 触发时 checkout 的是 detached HEAD（refs/pull/N/merge），本地并没有名为 main 的引用，
       # 而 pom.xml 里 spotless 的 ratchetFrom=main 需要本地 main 才能计算变动文件，
@@ -43,6 +45,9 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+
+      - name: Install Limen SDK from submodule
+        run: mvn -B -ntp -f libs/limen/sdks/java/pom.xml -DskipTests install
 
       - name: Compile, test & quality gates
         # verify 阶段会依次触发：compile → test → spotless:check → checkstyle:check → spotbugs:check → package
@@ -107,6 +112,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          submodules: recursive
 
       - name: Ensure local main ref for Spotless ratchet
         run: |
@@ -121,6 +127,9 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+
+      - name: Install Limen SDK from submodule
+        run: mvn -B -ntp -f libs/limen/sdks/java/pom.xml -DskipTests install
 
       # Failsafe runs *IT.java only under the `integration` profile; unit tests stay fast.
       - name: Run Testcontainers integration tests
@@ -195,6 +204,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v3
@@ -208,6 +219,9 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+
+      - name: Install Limen SDK from submodule
+        run: mvn -B -ntp -f libs/limen/sdks/java/pom.xml -DskipTests install
 
       - name: Build for analysis
         run: mvn -B -ntp -DskipTests compile

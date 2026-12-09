@@ -225,6 +225,34 @@ The assistant bubble renderer lives in `static/js/markdown.js` (HTML-escaped fir
 restricted to `http`/`https`/`mailto`, task lists / fenced-code language labels supported) and is
 covered by Node unit tests in `src/test/js/markdown.test.js`.
 
+## Limen gateway integration
+
+Every tool call already goes through `ConstrainedAgentTool`. With `limen.enabled=true`, the same call is also submitted to the Limen gateway through the pinned `limen-sdk-java` submodule before the real tool runs:
+
+- Local `ConstrainGate` DENY → blocked immediately, no network call.
+- Limen DENY → blocked; the reason and `limen_trace_id` are returned in the tool result.
+- Limen ESCALATE or local ASK → the tool's existing `ApprovalService` flow still applies.
+- Limen ALLOW → the tool executes unchanged.
+
+The gateway receives `session_id = AgentCallContext.conversationId()`, so its per-session state stays continuous across tool calls. Credentials are sent as a bearer token; the SDK never logs them and never retries `POST /v1/invoke`.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `LIMEN_ENABLED` | `false` | Enable the external decision step |
+| `LIMEN_BASE_URL` | `http://127.0.0.1:8080` | Gateway base URL |
+| `LIMEN_TOKEN` | empty | Bearer token; empty means unauthenticated gateway |
+| `LIMEN_AGENT_ID` | `seek-react-agent` | `agent_id` shown in the gateway fleet view |
+| `LIMEN_FAIL_OPEN` | `false` | When the gateway is unreachable, deny by default |
+| `LIMEN_TIMEOUT_MS` | `250` | Decision timeout; a timeout is a degraded deny |
+
+Build once after cloning (the SDK is a pinned git submodule, not a remote Maven artifact):
+
+```bash
+git submodule update --init --recursive
+mvn -f libs/limen/sdks/java/pom.xml -DskipTests install
+mvn verify
+```
+
 ## Project Structure
 
 ```

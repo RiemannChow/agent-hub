@@ -364,6 +364,18 @@ agent:
         - dbms.procedures
         - dbms.functions
 
+# ============ Limen 网关执行边界（可选，默认关闭） ============
+# 开启后，每个工具调用在本地 ConstrainGate 放行后会再经 Limen SDK 决策；
+# 外部 DENY 直接阻止工具执行，外部 ESCALATE 走工具自带的审批流程。
+# session_id 使用 AgentCallContext.conversationId()，保证跨工具调用的状态连续。
+limen:
+  enabled: ${LIMEN_ENABLED:false}
+  base-url: ${LIMEN_BASE_URL:http://127.0.0.1:8080}
+  token: ${LIMEN_TOKEN:}
+  agent-id: ${LIMEN_AGENT_ID:seek-react-agent}
+  fail-open: ${LIMEN_FAIL_OPEN:false}
+  timeout-ms: ${LIMEN_TIMEOUT_MS:250}
+
 # ============ 可观测性：Actuator + Micrometer（指标 / 健康检查） ============
 # Langfuse 回答「这一次调用为什么慢」；Micrometer 回答「今天 P99 多少、工具失败率多少、
 # 一共烧了多少 token」。两者互补，缺一不可。

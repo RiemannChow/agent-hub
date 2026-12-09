@@ -6,7 +6,6 @@ import com.riemann.agent.infrastructure.mcp.McpProtocolHandler;
 import com.riemann.agent.infrastructure.mcp.McpServerRegistration;
 import com.riemann.agent.infrastructure.mcp.McpToolDescriptor;
 import java.util.List;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -44,8 +43,7 @@ public class McpBridgeController {
     }
 
     @GetMapping("/tools/{name}")
-    public Mono<McpToolDescriptor> tool(
-            @PathVariable String name, ServerWebExchange exchange) {
+    public Mono<McpToolDescriptor> tool(@PathVariable String name, ServerWebExchange exchange) {
         return Mono.fromCallable(
                 () ->
                         bridge.localTool(name, AuthenticatedUser.require(exchange))
@@ -83,7 +81,8 @@ public class McpBridgeController {
                                             request.tools())
                                     : request;
                     if (!userId.equals(server.userId())) {
-                        throw new IllegalArgumentException("Server owner does not match the caller");
+                        throw new IllegalArgumentException(
+                                "Server owner does not match the caller");
                     }
                     bridge.registerServer(server);
                     return server;
@@ -106,8 +105,7 @@ public class McpBridgeController {
     }
 
     @DeleteMapping("/servers/{id}")
-    public Mono<ResponseEntity<Void>> remove(
-            @PathVariable String id, ServerWebExchange exchange) {
+    public Mono<ResponseEntity<Void>> remove(@PathVariable String id, ServerWebExchange exchange) {
         String userId = AuthenticatedUser.require(exchange);
         return Mono.fromCallable(
                 () -> {
