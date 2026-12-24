@@ -1,5 +1,6 @@
 package com.riemann.agent.infrastructure.cache;
 
+import com.riemann.agent.infrastructure.cache.SemanticCacheService.InvalidationResult;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -7,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 
 /** Bounded in-memory {@link SemanticCacheStore}; keys are always scoped by user id. */
 public class InMemorySemanticCacheStore implements SemanticCacheStore {
@@ -48,6 +50,41 @@ public class InMemorySemanticCacheStore implements SemanticCacheStore {
     @Override
     public Optional<CachedAnswer> find(String id, String userId) {
         return list(userId).stream().filter(answer -> answer.id().equals(id)).findFirst();
+    }
+
+    @Override
+    public Optional<CachedAnswer> recordHit(CachedAnswer selected) {
+        Deque<CachedAnswer> answers = byUser.get(selected.userId());
+        if (answers == null) {
+            return Optional.empty();
+        }
+        synchronized (answers) {
+            var iterator = answers.iterator();
+            while (iterator.hasNext()) {
+                CachedAnswer current = iterator.next();
+                if (current.id().equals(selected.id()) && current.sameAnswer(selected)) {
+                    CachedAnswer hit = current.withHit();
+                    iterator.remove();
+                    answers.addLast(hit);
+                    return Optional.of(hit);
+                }
+            }
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public InvalidationResult invalidate(String userId, Predicate<CachedAnswer> affected) {
+        Deque<CachedAnswer> answers = byUser.get(userId);
+        if (answers == null) {
+            return new InvalidationResult(0, List.of());
+        }
+        synchronized (answers) {
+            int before = answers.size();
+            answers.removeIf(affected);
+            List<String> retained = answers.stream().map(CachedAnswer::id).sorted().toList();
+            return new InvalidationResult(before - answers.size(), retained);
+        }
     }
 
     @Override

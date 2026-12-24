@@ -1,6 +1,5 @@
 package com.riemann.agent.infrastructure.cache;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -23,6 +22,19 @@ public class SemanticCacheService {
             affectedRelations =
                     affectedRelations == null ? Set.of() : Set.copyOf(affectedRelations);
         }
+
+        boolean affects(CachedAnswer answer) {
+            String snapshot = answer.dimensions().dataSnapshotHash();
+            if (!nextHash.isEmpty() && nextHash.equals(snapshot)) {
+                return false;
+            }
+            if (!previousHash.isEmpty() && !previousHash.equals(snapshot)) {
+                return false;
+            }
+            return affectedRelations.isEmpty()
+                    || answer.evidenceCard().tables().stream()
+                            .anyMatch(affectedRelations::contains);
+        }
     }
 
     public record InvalidationResult(int invalidated, List<String> retainedIds) {}
@@ -38,8 +50,8 @@ public class SemanticCacheService {
     }
 
     /**
-     * Finds the best semantically similar answer whose three version dimensions match exactly.
-     * A changed data snapshot therefore misses even when the question vector is identical.
+     * Finds the best semantically similar answer whose three version dimensions match exactly. A
+     * changed data snapshot therefore misses even when the question vector is identical.
      */
     public Optional<CacheHit> lookup(
             String userId,
@@ -74,39 +86,19 @@ public class SemanticCacheService {
                         + ", config "
                         + best.dimensions().configVersion()
                         + "; its evidence card is frozen at that version.";
-        store.put(best.withHit());
-        return Optional.of(new CacheHit(best.withHit(), bestSimilarity, note));
+        double similarity = bestSimilarity;
+        return store.recordHit(best).map(hit -> new CacheHit(hit, similarity, note));
     }
 
     /**
-     * Invalidates only the answers that can be affected by a data update: they must come from the
-     * previous snapshot, and when affected tables are given their evidence card must reference one
-     * of them. Answers built on the new snapshot are always retained.
+     * Removes answers matching the supplied previous snapshot and evidence tables. Omitted filters
+     * match all entries. A nonempty destination hash always protects answers from that snapshot.
      */
     public InvalidationResult invalidate(String userId, DataVersionUpdate update) {
         if (update == null) {
             throw new IllegalArgumentException("update is required");
         }
-        List<String> retained = new ArrayList<>();
-        int invalidated = 0;
-        for (CachedAnswer answer : store.list(userId)) {
-            boolean touchesAffected =
-                    update.affectedRelations().isEmpty()
-                            || answer.evidenceCard().tables().stream()
-                                    .anyMatch(update.affectedRelations()::contains);
-            boolean fromPreviousSnapshot =
-                    update.previousHash().isEmpty()
-                            || answer.dimensions().dataSnapshotHash().equals(update.previousHash());
-            boolean affected = touchesAffected && fromPreviousSnapshot;
-            if (affected) {
-                store.remove(answer.id(), userId);
-                invalidated++;
-            } else {
-                retained.add(answer.id());
-            }
-        }
-        retained.sort(String::compareTo);
-        return new InvalidationResult(invalidated, retained);
+        return store.invalidate(userId, update::affects);
     }
 
     public List<CachedAnswer> list(String userId) {
