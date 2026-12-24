@@ -83,6 +83,7 @@ The underlying data model (book metadata + precomputed vector embeddings) in See
 
 ## Prerequisites
 
+- Git (for the pinned Limen submodule)
 - JDK 21
 - Maven 3.9+
 - Docker + Docker Compose (for SeekDB, MongoDB, Neo4j)
@@ -108,6 +109,17 @@ export AGENT_MODEL_API_KEY=sk-xxxxxxxxxxxxxxxx
 (See `.env.example` for the full list.)
 
 ### 3. Build
+
+The application requires the Limen Java SDK at compile time even when the gateway is disabled.
+Maven Central does not host this version. From the repository root, install the pinned SDK
+after cloning and whenever the `libs/limen` revision changes.
+
+```bash
+git submodule update --init --recursive
+mvn -f libs/limen/sdks/java/pom.xml -DskipTests install
+```
+
+Then package the application.
 
 ```bash
 mvn clean package -DskipTests
@@ -259,13 +271,7 @@ The gateway receives `session_id = AgentCallContext.conversationId()`, so its pe
 | `LIMEN_FAIL_OPEN` | `false` | When the gateway is unreachable, deny by default |
 | `LIMEN_TIMEOUT_MS` | `250` | Decision timeout; a timeout is a degraded deny |
 
-Build once after cloning (the SDK is a pinned git submodule, not a remote Maven artifact):
-
-```bash
-git submodule update --init --recursive
-mvn -f libs/limen/sdks/java/pom.xml -DskipTests install
-mvn verify
-```
+See the [build instructions](#3-build) to install the pinned SDK before running Maven tests.
 
 ## Project Structure
 
