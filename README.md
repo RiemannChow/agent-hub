@@ -151,6 +151,20 @@ stop/approval commands are routed to the replica that owns the resource.
 java -jar target/agent-hub-1.0.0.jar --spring.profiles.active=oceanbase
 ```
 
+### Semantic cache invalidation
+
+`POST /api/agent/cache/invalidate` applies to the signed-in user's in-memory cache on the
+current instance. For example, the following request removes answers that reference `books`
+from every snapshot except `v2`.
+
+```json
+{"nextHash": "v2", "affectedRelations": ["books"]}
+```
+
+Supply `previousHash` to target one snapshot. A nonempty `nextHash` is always retained,
+so sending the same hash in both fields leaves the cache unchanged. An empty relation list
+matches every table. Sending `{}` clears all entries for the current user.
+
 ## Configuration
 
 | Variable | Required | Default | Description |
