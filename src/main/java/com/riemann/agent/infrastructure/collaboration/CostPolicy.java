@@ -30,10 +30,10 @@ public record CostPolicy(int budget, int lightCost, int standardCost, int heavyC
      */
     public ModelTier choose(AgentRole role, int spent) {
         ModelTier preferred = role.preferredTier();
-        if (spent + cost(preferred) <= budget) {
+        if ((long) spent + cost(preferred) <= budget) {
             return preferred;
         }
-        if (spent + cost(ModelTier.LIGHT) <= budget) {
+        if ((long) spent + cost(ModelTier.LIGHT) <= budget) {
             return ModelTier.LIGHT;
         }
         throw new BudgetExceededException(

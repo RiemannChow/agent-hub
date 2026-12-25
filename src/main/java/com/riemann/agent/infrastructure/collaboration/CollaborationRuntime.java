@@ -73,8 +73,7 @@ public class CollaborationRuntime {
     private DagRun advance(String runId, String userId) {
         DagRun run =
                 store.find(runId, userId)
-                        .orElseThrow(
-                                () -> new IllegalArgumentException("Unknown run: " + runId));
+                        .orElseThrow(() -> new IllegalArgumentException("Unknown run: " + runId));
         TaskDag dag =
                 store.findDag(run.dagId(), userId)
                         .orElseThrow(
@@ -82,7 +81,6 @@ public class CollaborationRuntime {
         List<TaskNode> order = topological(dag);
         Map<String, NodeExecution> executions = new LinkedHashMap<>(run.nodes());
         int spent = run.costUnits();
-        DagState state = DagState.RUNNING;
         FailureReason failure = FailureReason.NONE;
 
         for (int index = 0; index < order.size(); index++) {
@@ -97,69 +95,63 @@ public class CollaborationRuntime {
                             .toList();
             if (!unsatisfied.isEmpty()) {
                 executions.put(
-                        node.id(),
-                        new NodeExecution(
-                                node.id(),
-                                node.role(),
-                                null,
-                                NodeState.SKIPPED,
-                                "dependencies not satisfied: " + unsatisfied,
-                                0,
-                                0));
+                        node.id(), skipped(node, "dependencies not satisfied: " + unsatisfied));
                 continue;
-            }
-
-            ModelTier tier;
-            try {
-                tier = costPolicy.choose(node.role(), spent);
-            } catch (BudgetExceededException ex) {
-                failure = FailureReason.BUDGET_EXHAUSTED;
-                state = DagState.FAILED;
-                skipRemaining(order, index, executions, ex.getMessage());
-                break;
             }
 
             String upstream = upstreamOutput(executions, node);
             NoProgressDetector detector = new NoProgressDetector();
-            NodeResult result = NodeResult.failure("node did not execute");
-            int attempts = 0;
+            int nodeCost = 0;
             for (int attempt = 0; attempt < node.maxAttempts(); attempt++) {
-                attempts++;
-                result = execute(node, tier, upstream);
+                ModelTier tier;
+                try {
+                    tier = costPolicy.choose(node.role(), spent);
+                } catch (BudgetExceededException ex) {
+                    // Preserve any failed attempt, including one from an earlier run.
+                    NodeExecution last = executions.get(node.id());
+                    if (last == null || last.attempts() == 0) {
+                        executions.put(node.id(), skipped(node, ex.getMessage()));
+                    }
+                    failure = FailureReason.BUDGET_EXHAUSTED;
+                    break;
+                }
+
+                NodeResult result = execute(node, tier, upstream);
+                int cost = costPolicy.cost(tier);
+                spent += cost;
+                nodeCost += cost;
+                executions.put(
+                        node.id(),
+                        new NodeExecution(
+                                node.id(),
+                                node.role(),
+                                tier,
+                                result.ok() ? NodeState.SUCCEEDED : NodeState.FAILED,
+                                result.ok() ? result.output() : result.error(),
+                                attempt + 1,
+                                nodeCost));
+                if (result.ok()) {
+                    break;
+                }
                 if (detector.observe(node.id(), result.comparable())) {
                     failure = FailureReason.NO_PROGRESS;
                     break;
                 }
-                if (result.ok()) {
-                    break;
-                }
             }
-            int cost = costPolicy.cost(tier) * attempts;
-            spent += cost;
-            NodeState nodeState = result.ok() ? NodeState.SUCCEEDED : NodeState.FAILED;
-            executions.put(
-                    node.id(),
-                    new NodeExecution(
-                            node.id(),
-                            node.role(),
-                            tier,
-                            nodeState,
-                            result.ok() ? result.output() : result.error(),
-                            attempts,
-                            cost));
-            if (failure != FailureReason.NONE || !result.ok()) {
+            if (!succeeded(executions, node.id())) {
                 if (failure == FailureReason.NONE) {
                     failure = FailureReason.NODE_FAILED;
                 }
-                state = DagState.FAILED;
-                skipRemaining(order, index, executions, "upstream node failed");
+                String reason =
+                        failure == FailureReason.BUDGET_EXHAUSTED
+                                ? "run budget exhausted"
+                                : "upstream node failed";
+                skipRemaining(order, index, executions, reason);
                 break;
             }
         }
 
-        if (state != DagState.FAILED) {
-            state = DagState.SUCCEEDED;
-        }
+        DagState state = failure == FailureReason.NONE ? DagState.SUCCEEDED : DagState.FAILED;
         DagRun updated = run.finished(state, spent, failure, executions);
         store.save(updated);
         return updated;
@@ -192,6 +184,10 @@ public class CollaborationRuntime {
         return text.length() > 2000 ? text.substring(0, 2000) : text;
     }
 
+    private static NodeExecution skipped(TaskNode node, String reason) {
+        return new NodeExecution(node.id(), node.role(), null, NodeState.SKIPPED, reason, 0, 0);
+    }
+
     private static void skipRemaining(
             List<TaskNode> order,
             int failedIndex,
@@ -200,10 +196,7 @@ public class CollaborationRuntime {
         for (int i = failedIndex + 1; i < order.size(); i++) {
             TaskNode node = order.get(i);
             if (!succeeded(executions, node.id())) {
-                executions.put(
-                        node.id(),
-                        new NodeExecution(
-                                node.id(), node.role(), null, NodeState.SKIPPED, reason, 0, 0));
+                executions.put(node.id(), skipped(node, reason));
             }
         }
     }
