@@ -13,4 +13,15 @@ public record NodeExecution(
     public NodeExecution {
         output = output == null ? "" : output;
     }
+
+    NodeExecution completed(NodeResult result) {
+        return new NodeExecution(
+                nodeId,
+                role,
+                tier,
+                result.ok() ? NodeState.SUCCEEDED : NodeState.FAILED,
+                result.ok() ? result.output() : result.error(),
+                attempts,
+                costUnits);
+    }
 }

@@ -174,6 +174,16 @@ A node reports the last tier it used and the sum of its attempt costs for the la
 execution. The run's `costUnits` includes earlier work across resumes. Resuming a run
 keeps successful nodes and does not replenish its budget.
 
+The runtime saves completed results and the current attempt's cost before dispatch.
+If an executor throws, the run records the failed node and keeps the charge. Resume
+retries unfinished work. If the interrupted call reached a remote service, that
+service may already have acted on it.
+
+While a workflow is active, overlapping `run` and `resume` requests for the same user
+and run ID return the current snapshot. A replacement submission is rejected until
+the run stops. This coordination is local to one runtime instance. The default
+in-memory store loses its checkpoints on restart.
+
 ### Semantic cache invalidation
 
 `POST /api/agent/cache/invalidate` applies to the signed-in user's in-memory cache on the

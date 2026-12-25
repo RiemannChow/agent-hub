@@ -23,7 +23,8 @@ public record DagRun(
     }
 
     public DagRun withState(DagState next) {
-        return new DagRun(runId, dagId, userId, next, nodes, costUnits, failureReason, Instant.now());
+        return new DagRun(
+                runId, dagId, userId, next, nodes, costUnits, failureReason, Instant.now());
     }
 
     public DagRun withNode(String nodeId, NodeExecution execution) {
@@ -33,8 +34,23 @@ public record DagRun(
                 runId, dagId, userId, state, next, costUnits, failureReason, Instant.now());
     }
 
+    DagRun running(int totalCost, Map<String, NodeExecution> allNodes) {
+        return new DagRun(
+                runId,
+                dagId,
+                userId,
+                DagState.RUNNING,
+                allNodes,
+                totalCost,
+                FailureReason.NONE,
+                Instant.now());
+    }
+
     public DagRun finished(
-            DagState next, int totalCost, FailureReason reason, Map<String, NodeExecution> allNodes) {
+            DagState next,
+            int totalCost,
+            FailureReason reason,
+            Map<String, NodeExecution> allNodes) {
         return new DagRun(runId, dagId, userId, next, allNodes, totalCost, reason, Instant.now());
     }
 }
