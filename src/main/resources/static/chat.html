@@ -668,31 +668,15 @@ function isUiJson(s) {
     if (o.type === 'approval' && o.id) return true;
     return false;
 }
-// A2UI 2.0：卡片动作先过服务端白名单，再转成下一次对话里的结构化查询。
+// Only tool-backed actions start another turn after server validation.
 async function dispatchUiAction(action, ui) {
     try {
-        const resp = await authFetch('/api/agent/ui-actions', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                type: action.type, uiType: ui.type, toolName: action.toolName,
-                arguments: action.arguments, conversationId
-            })
+        const result = await window.A2UI2.dispatchAction(action, ui, {
+            authFetch, conversationId, downloadFile
         });
-        if (!resp.ok) throw new Error('HTTP ' + resp.status);
-        const result = await resp.json();
-        if (!result.accepted) { addUserMessage('动作被拒绝：' + (result.message || action.type)); return; }
-        if (action.type === 'card.save') {
-            const stored = await authFetch('/api/agent/dashboards', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    title: ui.title || 'Dashboard',
-                    spec: window.A2UI2.serializeDashboard(ui, ui.title)
-                })
-            });
-            if (stored.ok) {
-                const saved = await stored.json();
-                addUserMessage('已保存仪表盘：' + saved.title);
-            }
+        if (!result.accepted) { addUserMessage('Card action rejected. ' + (result.message || action.type)); return; }
+        if (result.dashboard) {
+            addUserMessage('Saved dashboard “' + result.dashboard.title + '”');
             return;
         }
         if (result.toolName) {
@@ -700,7 +684,7 @@ async function dispatchUiAction(action, ui) {
                 + '按卡片动作 ' + action.type + ' 重新查询：' + JSON.stringify(action.arguments);
             send();
         }
-    } catch (err) { addUserMessage('卡片动作失败：' + String(err)); }
+    } catch (err) { addUserMessage('Card action failed. ' + String(err)); }
 }
 function addUiBlock(ui) {
     if (!ui) return;
@@ -1284,11 +1268,12 @@ async function copyText(text, okMsg) {
         document.body.removeChild(ta);
     }
 }
-function downloadFile(filename, text) {
-    const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
+function downloadFile(filename, text, type = 'text/markdown;charset=utf-8') {
+    const blob = new Blob([text], { type });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename;
-    a.click(); URL.revokeObjectURL(a.href);
-    shareMsg('已下载 ' + filename, false);
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    if (type.startsWith('text/markdown')) shareMsg('Downloaded ' + filename, false);
 }
 function shareMsg(msg, isErr) {
     const el = $('shareMsg'); el.textContent = msg; el.className = 'share-msg' + (isErr ? ' err' : '');
