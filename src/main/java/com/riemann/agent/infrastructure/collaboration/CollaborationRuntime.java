@@ -6,7 +6,9 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Small DAG runtime for role-specialised sub-agents.
@@ -18,6 +20,9 @@ import java.util.Set;
  */
 public class CollaborationRuntime {
 
+    private record RunKey(String runId, String userId) {}
+
+    private final Set<RunKey> active = ConcurrentHashMap.newKeySet();
     private final DagStore store;
     private final NodeExecutor executor;
     private final A2aDispatcher dispatcher;
@@ -50,9 +55,17 @@ public class CollaborationRuntime {
                         0,
                         FailureReason.NONE,
                         Instant.now());
-        store.saveDag(dag);
-        store.save(run);
-        return run;
+        RunKey key = new RunKey(run.runId(), run.userId());
+        if (!active.add(key)) {
+            throw new IllegalArgumentException("Workflow is already active: " + run.runId());
+        }
+        try {
+            store.saveDag(dag);
+            store.save(run);
+            return run;
+        } finally {
+            active.remove(key);
+        }
     }
 
     /** Read-only view; unlike {@link #run} it does not advance the state machine. */
@@ -71,11 +84,20 @@ public class CollaborationRuntime {
     }
 
     private DagRun advance(String runId, String userId) {
-        DagRun run =
-                store.find(runId, userId)
-                        .orElseThrow(() -> new IllegalArgumentException("Unknown run: " + runId));
+        RunKey key = new RunKey(runId, userId);
+        if (!active.add(key)) {
+            return view(runId, userId);
+        }
+        try {
+            return executeRun(view(runId, userId));
+        } finally {
+            active.remove(key);
+        }
+    }
+
+    private DagRun executeRun(DagRun run) {
         TaskDag dag =
-                store.findDag(run.dagId(), userId)
+                store.findDag(run.dagId(), run.userId())
                         .orElseThrow(
                                 () -> new IllegalArgumentException("Unknown dag: " + run.dagId()));
         List<TaskNode> order = topological(dag);
@@ -116,20 +138,38 @@ public class CollaborationRuntime {
                     break;
                 }
 
-                NodeResult result = execute(node, tier, upstream);
                 int cost = costPolicy.cost(tier);
                 spent += cost;
                 nodeCost += cost;
-                executions.put(
-                        node.id(),
+                NodeExecution running =
                         new NodeExecution(
                                 node.id(),
                                 node.role(),
                                 tier,
-                                result.ok() ? NodeState.SUCCEEDED : NodeState.FAILED,
-                                result.ok() ? result.output() : result.error(),
+                                NodeState.RUNNING,
+                                "",
                                 attempt + 1,
-                                nodeCost));
+                                nodeCost);
+                executions.put(node.id(), running);
+                // Include previous results and reserve this attempt before calling external code.
+                store.save(run.running(spent, executions));
+
+                NodeResult result;
+                try {
+                    result =
+                            Objects.requireNonNull(
+                                    execute(node, tier, upstream), "Missing node result");
+                } catch (RuntimeException ex) {
+                    executions.put(
+                            node.id(),
+                            running.completed(NodeResult.failure("Node execution interrupted")));
+                    skipRemaining(order, index, executions, "upstream node failed");
+                    store.save(
+                            run.finished(
+                                    DagState.FAILED, spent, FailureReason.NODE_FAILED, executions));
+                    throw ex;
+                }
+                executions.put(node.id(), running.completed(result));
                 if (result.ok()) {
                     break;
                 }
