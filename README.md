@@ -53,6 +53,12 @@ Supported card types:
 
 The frontend (`src/main/resources/static/chat.html`) detects an envelope via `isUiJson()` and mounts it with `addUiBlock()`. **No charting library is used** — bar charts are `div` heights, pie charts are CSS `conic-gradient`, fully self-contained.
 
+In chat, **Export JSON** downloads the selected chart or table as a UTF-8 JSON file.
+The file contains the original card, including all data rows or chart values.
+**Save to dashboard** stores a reusable card for the signed-in user. Both actions
+require the server to accept the request first. The default dashboard store keeps
+saved cards in memory until eviction or restart.
+
 ![A2UI rendered cards](doc/A2UI.png)
 
 ### Hybrid retrieval
@@ -270,7 +276,8 @@ tools are marked `ASK` and still go through the existing `ApprovalService` insid
 
 The assistant bubble renderer lives in `static/js/markdown.js` (HTML-escaped first, link schemes
 restricted to `http`/`https`/`mailto`, task lists / fenced-code language labels supported) and is
-covered by Node unit tests in `src/test/js/markdown.test.js`.
+covered by Node unit tests in `src/test/js/markdown.test.js`. Run `node --test src/test/js/*.test.js`
+to check both Markdown rendering and A2UI card actions.
 
 ## Limen gateway integration
 

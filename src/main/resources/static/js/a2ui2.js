@@ -4,51 +4,71 @@
     const ALL = [
         { type: 'chart.filter', uiType: 'chart', label: '筛选', toolName: 'seek_sql_query' },
         { type: 'chart.drilldown', uiType: 'chart', label: '下钻', toolName: 'seek_sql_query' },
-        { type: 'chart.export', uiType: 'chart', label: '导出', toolName: null },
+        { type: 'chart.export', uiType: 'chart', label: 'Export JSON', toolName: null },
         { type: 'table.sort', uiType: 'table', label: '排序', toolName: 'seek_sql_query' },
         { type: 'table.filter', uiType: 'table', label: '筛选', toolName: 'seek_sql_query' },
-        { type: 'table.export', uiType: 'table', label: '导出', toolName: null },
-        { type: 'card.save', uiType: '', label: '保存为仪表盘', toolName: null }
+        { type: 'table.export', uiType: 'table', label: 'Export JSON', toolName: null },
+        { type: 'card.save', uiType: '', label: 'Save to dashboard', toolName: null }
     ];
 
+    function actionsFor(uiType) {
+        return ALL.filter((a) => a.uiType === uiType || a.uiType === '');
+    }
+
     function allowedActions(uiType) {
-        if (!uiType) return ALL.map((a) => a.type);
-        return ALL.filter((a) => a.uiType === uiType || a.uiType === '').map((a) => a.type);
+        return (uiType ? actionsFor(uiType) : ALL).map((a) => a.type);
+    }
+
+    function actionArguments(ui, type) {
+        const title = ui.title || '';
+        if (type === 'card.save') return { title };
+        if (ui.type === 'chart') {
+            const labels = Array.isArray(ui.labels) ? ui.labels : [];
+            if (type === 'chart.drilldown') {
+                return { label: labels[0] ?? '', value: ui.values?.[0] ?? 0 };
+            }
+            return { labels: labels.slice(0, 20), title };
+        }
+        const columns = Array.isArray(ui.columns) ? ui.columns : [];
+        return { columns: columns.slice(0, 20), column: columns[0] || '', title };
     }
 
     function buildActions(ui) {
         if (!ui || typeof ui !== 'object') return [];
-        if (ui.type === 'chart') {
-            const labels = Array.isArray(ui.labels) ? ui.labels : [];
-            return ALL.filter((a) => a.uiType === 'chart').map((a) => ({
-                type: a.type,
-                label: a.label,
-                toolName: a.toolName,
-                arguments:
-                    a.type === 'chart.drilldown'
-                        ? { label: labels[0] || '', value: (ui.values || [])[0] || 0 }
-                        : { labels: labels.slice(0, 20), title: ui.title || '' }
+        return actionsFor(ui.type)
+            .map(({ type, label, toolName }) => ({
+                type, label, toolName, arguments: actionArguments(ui, type)
             }));
+    }
+
+    async function dispatchAction(action, ui, { authFetch, conversationId, downloadFile }) {
+        async function post(url, payload) {
+            const response = await authFetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            return response.json();
         }
-        if (ui.type === 'table') {
-            const columns = Array.isArray(ui.columns) ? ui.columns : [];
-            return ALL.filter((a) => a.uiType === 'table').map((a) => ({
-                type: a.type,
-                label: a.label,
-                toolName: a.toolName,
-                arguments: {
-                    columns: columns.slice(0, 20),
-                    column: columns[0] || '',
-                    title: ui.title || ''
-                }
-            }));
+
+        const result = await post('/api/agent/ui-actions', {
+            type: action.type, uiType: ui.type, toolName: action.toolName,
+            arguments: action.arguments, conversationId
+        });
+        if (!result.accepted) return result;
+
+        if (action.type === 'chart.export' || action.type === 'table.export') {
+            downloadFile('agent-hub-' + ui.type + '.json',
+                JSON.stringify(ui, null, 2), 'application/json;charset=utf-8');
+        } else if (action.type === 'card.save') {
+            const dashboard = await post('/api/agent/dashboards', {
+                title: ui.title || 'Dashboard',
+                spec: serializeDashboard(ui, ui.title)
+            });
+            return { ...result, dashboard };
         }
-        return ALL.filter((a) => a.type === 'card.save').map((a) => ({
-            type: a.type,
-            label: a.label,
-            toolName: null,
-            arguments: { title: ui.title || '' }
-        }));
+        return result;
     }
 
     function applyFilter(ui, filter) {
@@ -108,6 +128,7 @@
         ALL,
         allowedActions,
         buildActions,
+        dispatchAction,
         applyFilter,
         serializeDashboard,
         enhance
