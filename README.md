@@ -163,6 +163,17 @@ stop/approval commands are routed to the replica that owns the resource.
 java -jar target/agent-hub-1.0.0.jar --spring.profiles.active=oceanbase
 ```
 
+### Workflow retries and cost
+
+Each call to a workflow node counts against the run's budget, including failed attempts.
+The scheduler checks the remaining budget before each retry and can switch to the light
+tier. If no tier fits, the run stops with `BUDGET_EXHAUSTED`. Nodes that never started
+are marked `SKIPPED`.
+
+A node reports the last tier it used and the sum of its attempt costs for the latest
+execution. The run's `costUnits` includes earlier work across resumes. Resuming a run
+keeps successful nodes and does not replenish its budget.
+
 ### Semantic cache invalidation
 
 `POST /api/agent/cache/invalidate` applies to the signed-in user's in-memory cache on the
