@@ -203,7 +203,7 @@
             <!-- ===== CI 门禁：静态分析与质量关卡（绑定到 verify 阶段） ===== -->
 
             <!-- Spotless：格式化 / 格式检查。ratchetFrom=main 仅对 PR 中相对 main 变动的文件生效，
-                 不强制重写历史代码；本地可用 `./mvnw spotless:apply` 自动格式化。 -->
+                 不强制重写历史代码；本地可用 `mvn spotless:apply` 自动格式化。 -->
             <plugin>
                 <groupId>com.diffplug.spotless</groupId>
                 <artifactId>spotless-maven-plugin</artifactId>

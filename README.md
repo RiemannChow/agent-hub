@@ -66,7 +66,7 @@ saved cards in memory until eviction or restart.
 Retrieval fuses three signals and ranks them together:
 
 - **Vector** — a local hashing `LocalEmbedder` produces embeddings; nearest neighbours recalled by L2 distance.
-- **Full-text** — `LIKE` / `$contains` matching on the document text (book name + author).
+- **Full-text** — SeekDB searches the title and author using the `ft_document` index and `MATCH(document) AGAINST (? IN BOOLEAN MODE)`.
 - **Scalar** — structured filters on `year`, `genre`, `price`, `user_rating`, `reviews`.
 
 Book search fuses vector + full-text + scalar with **Reciprocal Rank Fusion (RRF)**; conversation memory uses vector nearest-neighbour recall. The pipeline is offline-friendly: embeddings are computed at import time (`BookDataImporter`), so no external vector service is required at query time. (Design detail: [`doc/hybrid-search-architecture.html`](doc/hybrid-search-architecture.html).)
@@ -92,17 +92,27 @@ The underlying data model (book metadata + precomputed vector embeddings) in See
 - Git (for the pinned Limen submodule)
 - JDK 21
 - Maven 3.9+
-- Docker + Docker Compose (for SeekDB, MongoDB, Neo4j)
+- Docker with Compose v2
 
 ## Getting Started
 
 ### 1. Start infrastructure
 
 ```bash
-docker-compose up -d
+docker compose up -d
 ```
 
-This brings up SeekDB (`:2881`), MongoDB (`:27017`), and Neo4j (`:7687`), and runs the init SQL under `plugins/seekdb-init/`.
+The default stack starts SeekDB (`:2881`), MongoDB (`:27017`) and Nacos (`:8848`).
+SeekDB runs `plugins/seekdb-init/*.sql` on a fresh volume. **Do not replay the demo SQL on an existing database.** It drops the conversation and message tables.
+
+| Optional service | Start with the default stack | Application setting |
+| --- | --- | --- |
+| Redis (`:6379`) | `docker compose --profile redis up -d` | `AGENT_STATE_BACKEND=redis` |
+| Neo4j (`:7687`) | `docker compose --profile neo4j up -d` | `SPRING_PROFILES_ACTIVE=oceanbase` |
+
+To start all five services as before, run `docker compose --profile redis --profile neo4j up -d`.
+Use the same profiles with `down` to stop the stack. Compose profiles only control containers.
+If you already use `plugins/neo4j/start.sh`, keep using it to reuse the standalone volumes and avoid a container name conflict.
 
 ### 2. Configure the model key
 
@@ -158,16 +168,18 @@ Visit `http://localhost:8080/chat.html` (sign in via OTP or WeChat QR first).
 | `mongo`  | Same app, MongoDB as the primary repository. |
 | `oceanbase` | Neo4j-backed OceanBase knowledge-graph Q&A. |
 
+With Neo4j running, select the OceanBase profile when launching the application.
+
+```bash
+java -jar target/agent-hub-1.0.0.jar --spring.profiles.active=oceanbase
+```
+
 ### Multi-instance state
 
 The default `local` backend keeps quota counters, A2A tasks and approvals in process. To run more
 than one replica, set `AGENT_STATE_BACKEND=redis` and `REDIS_HOST`/`REDIS_PORT`; quota, A2A tasks,
 push configs, approvals, active turns, signature nonces and SSE replay are then shared, and
 stop/approval commands are routed to the replica that owns the resource.
-
-```bash
-java -jar target/agent-hub-1.0.0.jar --spring.profiles.active=oceanbase
-```
 
 ### Workflow retries and cost
 
@@ -317,7 +329,7 @@ agent-hub/
 │   └── oceanbase-kg/   # (sub-project) Python crawler + knowledge-graph builder
 ├── doc/                # architecture diagram (architecture.png) & design docs
 ├── sql/                # seed data & SQL scripts (bestsellers_with_categories.csv, seed-ecommerce.sql)
-├── docker-compose.yml  # SeekDB + MongoDB + Neo4j
+├── docker-compose.yml  # SeekDB + MongoDB + Nacos (optional Redis / Neo4j)
 └── pom.xml
 ```
 

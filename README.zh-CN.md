@@ -60,7 +60,7 @@
 检索融合三种信号并统一排序：
 
 - **向量** —— 本地哈希 `LocalEmbedder` 生成嵌入，按 L2 距离召回最近邻。
-- **全文** —— 对文档文本（书名 + 作者）做 `LIKE` / `$contains` 匹配。
+- **全文** —— SeekDB 通过 `ft_document` 索引和 `MATCH(document) AGAINST (? IN BOOLEAN MODE)` 检索书名与作者。
 - **标量** —— 对 `year`、`genre`、`price`、`user_rating`、`reviews` 等字段做结构化过滤。
 
 图书检索用 **RRF（Reciprocal Rank Fusion，倒数排名融合）** 融合向量 + 全文 + 标量；对话记忆则用向量最近邻召回。该流程对离线友好：嵌入在导入时（`BookDataImporter`）一次性算好，因此查询阶段无需任何外部向量服务。（设计细节见 [`doc/hybrid-search-architecture.html`](doc/hybrid-search-architecture.html)。）
@@ -83,19 +83,27 @@ SeekDB 中底层数据模型（图书元数据 + 预计算向量嵌入）：
 
 ## 环境要求
 
+- Git（用于获取固定版本的 Limen 子模块）
 - JDK 21
 - Maven 3.9+
-- Docker + Docker Compose（用于 SeekDB、MongoDB、Neo4j）
+- Docker 和 Compose v2
 
 ## 构建与运行
 
 ### 1. 启动基础设施
 
 ```bash
-docker-compose up -d
+docker compose up -d
 ```
 
-启动 SeekDB（`:2881`）、MongoDB（`:27017`）、Neo4j（`:7687`），并执行 `plugins/seekdb-init/` 下的初始化 SQL。
+默认启动 SeekDB（`:2881`）、MongoDB（`:27017`）和 Nacos（`:8848`）。SeekDB 在新数据卷上执行 `plugins/seekdb-init/*.sql`。**请勿在已有数据库上重复执行演示脚本，它会删除对话表和消息表。**
+
+| 可选服务 | 与默认服务一起启动 | 应用配置 |
+| --- | --- | --- |
+| Redis（`:6379`） | `docker compose --profile redis up -d` | `AGENT_STATE_BACKEND=redis` |
+| Neo4j（`:7687`） | `docker compose --profile neo4j up -d` | `SPRING_PROFILES_ACTIVE=oceanbase` |
+
+用 `docker compose --profile redis --profile neo4j up -d` 启动原有的五个服务。关闭时保留相同的 profile 参数，改用 `down`。Compose profile 只控制容器，应用需单独配置。已使用 `plugins/neo4j/start.sh` 的用户请继续用该脚本启动 Neo4j，以复用原有数据卷并避免容器重名。
 
 ### 2. 配置模型密钥
 
@@ -109,9 +117,15 @@ export AGENT_MODEL_API_KEY=sk-xxxxxxxxxxxxxxxx
 
 ### 3. 构建
 
+首次克隆或 `libs/limen` 版本变更后，先安装固定版本的 Limen Java SDK。即使网关关闭，编译也需要该依赖。
+
 ```bash
+git submodule update --init --recursive
+mvn -f libs/limen/sdks/java/pom.xml -DskipTests install
 mvn clean package -DskipTests
 ```
+
+运行 `mvn verify` 执行单元测试和质量检查，或用 `mvn verify -Pintegration` 加入集成测试（需 Docker）。
 
 ### 4. 运行
 
@@ -224,14 +238,6 @@ java -jar target/agent-hub-1.0.0.jar --spring.profiles.active=oceanbase
 | `LIMEN_FAIL_OPEN` | `false` | 网关不可达时默认拒绝，不要改成 true |
 | `LIMEN_TIMEOUT_MS` | `250` | 决策超时；超时按降级拒绝处理 |
 
-克隆后先构建一次 SDK（它是固定的 git 子模块，不是远端 Maven 制品）：
-
-```bash
-git submodule update --init --recursive
-mvn -f libs/limen/sdks/java/pom.xml -DskipTests install
-mvn verify
-```
-
 ## 项目结构
 
 ```
@@ -248,7 +254,7 @@ agent-hub/
 │   └── oceanbase-kg/   # （子工程）Python 爬虫 + 知识图谱构建
 ├── doc/                # 架构图（architecture.png）与专项设计文档
 ├── sql/                # 种子数据与 SQL 脚本（bestsellers_with_categories.csv、seed-ecommerce.sql）
-├── docker-compose.yml  # SeekDB + MongoDB + Neo4j
+├── docker-compose.yml  # SeekDB + MongoDB + Nacos（可选 Redis / Neo4j）
 └── pom.xml
 ```
 

@@ -22,6 +22,20 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check default and optional services
+        run: |
+          check_services() {
+            expected=$1
+            shift
+            actual=$(docker compose "$@" config --services | LC_ALL=C sort | paste -sd ' ' -)
+            echo "Services: $actual"
+            test "$actual" = "$expected"
+          }
+          check_services "mongodb nacos seekdb"
+          check_services "mongodb nacos redis seekdb" --profile redis
+          check_services "mongodb nacos neo4j seekdb" --profile neo4j
+          check_services "mongodb nacos neo4j redis seekdb" --profile redis --profile neo4j
+
       - name: Verify both schemas on a fresh volume
         run: |
           docker compose up -d seekdb
