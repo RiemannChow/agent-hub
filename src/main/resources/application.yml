@@ -41,7 +41,7 @@ spring:
       fetch-size: 100
   sql:
     init:
-      mode: never                       # 不在启动时跑 schema.sql，避免初始化器强依赖一个活的 DataSource
+      mode: never                       # Only the database container bootstraps fresh demo volumes.
 
 # ============ MongoDB（备选 Repository 实现） ============
 # 切换到 mongo 时排除 JDBC 自动配置，避免缺少 DataSource 导致启动失败。
