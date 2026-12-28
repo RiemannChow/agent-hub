@@ -247,7 +247,7 @@ agent-hub/
 │   ├── neo4j/          # Neo4j（OceanBase 知识图谱）本地启动脚本
 │   └── oceanbase-kg/   # （子工程）Python 爬虫 + 知识图谱构建
 ├── doc/                # 架构图（architecture.png）与专项设计文档
-├── sql/                # 种子数据与 SQL 脚本（bestsellers_with_categories.csv、schema-seekdb.sql、seed-ecommerce.sql）
+├── sql/                # 种子数据与 SQL 脚本（bestsellers_with_categories.csv、seed-ecommerce.sql）
 ├── docker-compose.yml  # SeekDB + MongoDB + Neo4j
 └── pom.xml
 ```

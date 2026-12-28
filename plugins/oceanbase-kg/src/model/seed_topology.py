@@ -11,8 +11,6 @@
 """
 from __future__ import annotations
 
-from typing import Iterable
-
 # 核心概念：英文术语 -> 别名（中英文）
 ANCHORS: dict[str, list[str]] = {
     "Cluster": ["集群"],

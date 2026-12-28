@@ -38,8 +38,6 @@ import reactor.core.scheduler.Schedulers;
 @Profile("seekdb")
 public class SeekDbConversationRepository implements ConversationRepository {
 
-    private static final String TENANT = "demo_user";
-
     private final JdbcTemplate jdbc;
 
     /** LLM 生成的 SQL 必须先过这道守卫（只读 / 白名单 / 强制 LIMIT），仓储层不再直接执行裸 SQL。 */

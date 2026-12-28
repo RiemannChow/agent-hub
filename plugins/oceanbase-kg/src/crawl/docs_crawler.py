@@ -5,7 +5,6 @@ BFS 限深抓取同域页面，提取标题、章节（h1-h4 分组正文）、�
 """
 from __future__ import annotations
 
-import hashlib
 import re
 import time
 from collections import deque

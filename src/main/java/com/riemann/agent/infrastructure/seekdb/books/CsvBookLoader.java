@@ -1,7 +1,5 @@
 package com.riemann.agent.infrastructure.seekdb.books;
 
-import org.springframework.core.io.ClassPathResource;
-
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileReader;
@@ -12,23 +10,20 @@ import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import org.springframework.core.io.ClassPathResource;
 
 /**
  * 从 CSV 加载图书数据，对应 Python 版 import_data.load_data + data/processor.py。
  *
- * <p>数据集 bestsellers_with_categories.csv 的标题列含有逗号并被双引号包裹
- * （如 "5,000 Awesome Facts (About Everything!)"），因此这里实现了一个最小化的
- * RFC4180 解析器（支持引号包裹字段、字段内逗号、以及 "" 转义引号），而非简单按逗号切分。</p>
+ * <p>数据集 bestsellers_with_categories.csv 的标题列含有逗号并被双引号包裹 （如 "5,000 Awesome Facts (About
+ * Everything!)"），因此这里实现了一个最小化的 RFC4180 解析器（支持引号包裹字段、字段内逗号、以及 "" 转义引号），而非简单按逗号切分。
  */
 public final class CsvBookLoader {
 
-    private static final String HEADER = "Name,Author,User Rating,Reviews,Price,Year,Genre";
-
-    private CsvBookLoader() {
-    }
+    private CsvBookLoader() {}
 
     /**
-     * 按行解析 CSV（首行为表头，需为 {@link #HEADER}）。
+     * Read the CSV rows, skipping the first line as the header.
      *
      * @return 解析后的图书列表（document = name + " " + author）
      */
@@ -57,8 +52,18 @@ public final class CsvBookLoader {
                 int year = parseInt(f.get(5), "Year", idx);
                 String genre = f.get(6).trim();
                 String document = (name + " " + author).trim();
-                books.add(new Book(String.valueOf(idx), name, author, userRating, reviews,
-                        price, year, genre, document, null));
+                books.add(
+                        new Book(
+                                String.valueOf(idx),
+                                name,
+                                author,
+                                userRating,
+                                reviews,
+                                price,
+                                year,
+                                genre,
+                                document,
+                                null));
                 idx++;
             }
         }
@@ -76,12 +81,11 @@ public final class CsvBookLoader {
         ClassPathResource res = new ClassPathResource(csvPath);
         if (res.exists()) {
             try (InputStream in = res.getInputStream();
-                 InputStreamReader isr = new InputStreamReader(in, StandardCharsets.UTF_8)) {
+                    InputStreamReader isr = new InputStreamReader(in, StandardCharsets.UTF_8)) {
                 return load(isr);
             }
         }
-        throw new IOException("找不到 CSV 文件: " + csvPath
-                + "（已尝试文件系统路径与 classpath）");
+        throw new IOException("找不到 CSV 文件: " + csvPath + "（已尝试文件系统路径与 classpath）");
     }
 
     // ===================== 内部辅助 =====================
