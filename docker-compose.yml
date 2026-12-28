@@ -1,4 +1,5 @@
-# agent-hub 全套依赖组件（默认 seekdb 配置需要 OceanBase + MongoDB；oceanbase 配置需要 Neo4j + MongoDB）
+# Default services: SeekDB, MongoDB and Nacos.
+# Enable Redis and Neo4j together with docker compose --profile redis --profile neo4j up -d.
 # 应用 JDBC: jdbc:oceanbase://127.0.0.1:2881/demo  (root / 空密码)
 # 应用 Mongo: mongodb://127.0.0.1:27017/agent_hub  (无鉴权)
 # 应用 Neo4j: bolt://localhost:7687  (neo4j / oceanbase123)
@@ -52,6 +53,7 @@ services:
 
   # ============ Redis（agent.state.backend=redis 时共享运行时状态） ============
   redis:
+    profiles: ["redis"]
     image: redis:7-alpine
     container_name: agent-hub-redis
     ports:
@@ -66,6 +68,7 @@ services:
 
   # ============ Neo4j（OceanBase 知识图谱后端，端口 7474/7687） ============
   neo4j:
+    profiles: ["neo4j"]
     image: neo4j:5.23-community
     container_name: agent-hub-neo4j
     ports:

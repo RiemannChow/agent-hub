@@ -47,7 +47,7 @@ mvn -B -ntp verify
 ## 6. CI
 
 - `.github/workflows/ci.yml` 对 PR 跑 `Build & Quality Gate`（`mvn verify`）与 OSV 依赖扫描。
-- OSV 当前为 non-blocking（历史技术债另行处理），但 **PR 不得新增已知高危依赖**。
+- OSV blocks new advisories outside the [baseline](.github/osv-baseline.txt). Fix the affected dependency or document the justification for a reviewed exception.
 - **CI 全绿方可合并**；CI 失败先修再合并，不能以「本地过了」为由跳过。
 
 ## 7. Review Checklist
