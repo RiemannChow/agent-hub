@@ -178,11 +178,6 @@
         <!-- ===== 集成测试（Testcontainers，仅 *IT.java，由 Failsafe 执行） ===== -->
         <dependency>
             <groupId>org.testcontainers</groupId>
-            <artifactId>junit-jupiter</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.testcontainers</groupId>
             <artifactId>mongodb</artifactId>
             <scope>test</scope>
         </dependency>

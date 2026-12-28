@@ -1,0 +1,40 @@
+name: Compose
+
+on:
+  pull_request:
+    branches: [ main ]
+    paths:
+      - docker-compose.yml
+      - plugins/seekdb-init/**
+      - plugins/neo4j/**
+      - .github/workflows/compose.yml
+
+permissions:
+  contents: read
+
+jobs:
+  bootstrap:
+    name: Fresh SeekDB bootstrap
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Verify both schemas on a fresh volume
+        run: |
+          docker compose up -d seekdb
+          # SELECT 1 can pass before the image finishes running the initialization scripts.
+          for attempt in {1..60}; do
+            if docker compose exec -T seekdb mysql -h127.0.0.1 -P2881 -uroot -e '
+              SELECT embedding FROM demo.conversation LIMIT 0;
+              SELECT conversation_id FROM demo.message LIMIT 0;
+              SELECT MATCH(document) AGAINST ("book" IN BOOLEAN MODE) FROM demo_books.book_info LIMIT 1;
+            ' 2>/dev/null; then
+              exit 0
+            fi
+            sleep 5
+          done
+          docker compose logs --tail=60 seekdb
+          exit 1
