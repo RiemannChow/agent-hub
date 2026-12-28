@@ -316,7 +316,7 @@ agent-hub/
 │   ├── neo4j/          # Neo4j (OceanBase KG) local launcher
 │   └── oceanbase-kg/   # (sub-project) Python crawler + knowledge-graph builder
 ├── doc/                # architecture diagram (architecture.png) & design docs
-├── sql/                # seed data & SQL scripts (bestsellers_with_categories.csv, schema-seekdb.sql, seed-ecommerce.sql)
+├── sql/                # seed data & SQL scripts (bestsellers_with_categories.csv, seed-ecommerce.sql)
 ├── docker-compose.yml  # SeekDB + MongoDB + Neo4j
 └── pom.xml
 ```

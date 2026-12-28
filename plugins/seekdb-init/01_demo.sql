@@ -1,6 +1,6 @@
--- SeekDB / OceanBase 初始化脚本
--- 由容器 INIT_SCRIPTS_PATH 在首次启动时执行，也可手动执行：
---   docker exec -i <cid> sh -c 'mysql -uroot -h127.0.0.1 -P2881 -Ddemo' < schema-seekdb.sql
+-- SeekDB / OceanBase bootstrap for a fresh demo database only.
+-- INIT_SCRIPTS_PATH runs this on first startup. Running it again drops
+-- the message and conversation tables, including all existing rows.
 --
 -- 说明：本镜像（seekdb-v1.4.0.0）【支持】VECTOR 列类型与 l2_distance 向量距离函数，
 -- 也支持 FULLTEXT 全文索引（CJK 需 WITH PARSER ngram）。下面的 conversation 表即承载
