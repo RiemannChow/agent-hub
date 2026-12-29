@@ -100,7 +100,7 @@ public class SeekDbConversationRepository implements ConversationRepository {
             for (String cid : ids) {
                 List<String> parts =
                         jdbc.query(
-                                "SELECT content FROM message WHERE conversation_id = ? AND type = 'USER' ORDER BY created_at",
+                                "SELECT content FROM message WHERE conversation_id = ? AND type = 'USER' ORDER BY created_at, id",
                                 (rs, i) -> rs.getString(1),
                                 cid);
                 String text = String.join("\n", parts);
@@ -198,15 +198,31 @@ public class SeekDbConversationRepository implements ConversationRepository {
 
     @Override
     public Mono<Void> updateAgentState(ConversationId id, AgentState state) {
-        return Mono.fromRunnable(
-                        () ->
-                                jdbc.update(
-                                        "UPDATE conversation SET agent_state = ?, updated_at = ? WHERE conversation_id = ?",
-                                        state.status(),
-                                        Timestamp.from(state.updatedAt()),
-                                        id.value()))
+        return Mono.fromRunnable(() -> writeState(id, state))
                 .subscribeOn(Schedulers.boundedElastic())
                 .then();
+    }
+
+    @Override
+    public Mono<Void> finishTurn(ConversationId id, List<Message> messages, AgentState state) {
+        return Mono.fromRunnable(
+                        () ->
+                                transactionTemplate.executeWithoutResult(
+                                        tx -> {
+                                            messages.forEach(
+                                                    message -> insertMessage(id.value(), message));
+                                            writeState(id, state);
+                                        }))
+                .subscribeOn(Schedulers.boundedElastic())
+                .then();
+    }
+
+    private void writeState(ConversationId id, AgentState state) {
+        jdbc.update(
+                "UPDATE conversation SET agent_state = ?, updated_at = ? WHERE conversation_id = ?",
+                state.status(),
+                Timestamp.from(state.updatedAt()),
+                id.value());
     }
 
     // ===================== SeekDB 专属能力 =====================
@@ -481,7 +497,7 @@ public class SeekDbConversationRepository implements ConversationRepository {
 
     private void loadMessages(Conversation c) {
         jdbc.query(
-                "SELECT type, content, tool_name, arguments, created_at FROM message WHERE conversation_id = ? ORDER BY created_at",
+                "SELECT type, content, tool_name, arguments, created_at FROM message WHERE conversation_id = ? ORDER BY created_at, id",
                 (rs, i) -> {
                     String type = rs.getString("type");
                     Instant ts = rs.getTimestamp("created_at").toInstant();
