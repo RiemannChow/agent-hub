@@ -2,10 +2,13 @@ package com.riemann.agent.application.quota;
 
 import com.riemann.agent.infrastructure.state.LocalQuotaState;
 import com.riemann.agent.infrastructure.state.QuotaState;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
 /**
  * Per-user concurrency and daily token budget. The counting strategy is pluggable: the default
@@ -45,6 +48,22 @@ public class AgentQuotaService {
         int result =
                 state.acquire(
                         userId, props.getDailyTokenLimit(), props.getMaxConcurrentTurnsPerUser());
+        check(result);
+    }
+
+    public <T> Flux<T> withQuota(String userId, Supplier<Flux<T>> work) {
+        if (!props.isEnabled()) return Flux.defer(work);
+        return state.withSlot(
+                userId,
+                props.getDailyTokenLimit(),
+                props.getMaxConcurrentTurnsPerUser(),
+                result -> {
+                    check(result);
+                    return work.get();
+                });
+    }
+
+    private void check(int result) {
         if (result == 1) {
             long limit = props.getDailyTokenLimit();
             throw new QuotaExceededException(
@@ -77,6 +96,22 @@ public class AgentQuotaService {
         if (limit > 0 && total >= limit && before < limit) {
             log.warn("用户 {} 今日 token 用量已达上限：{} / {}", userId, total, limit);
         }
+    }
+
+    public Mono<Void> recordTokensAsync(String userId, long tokens) {
+        if (!props.isEnabled() || tokens <= 0) return Mono.empty();
+        long limit = props.getDailyTokenLimit();
+        return state.recordTokensAsync(userId, tokens, limit)
+                .doOnNext(
+                        total -> {
+                            if (limit > 0 && total >= limit && total - tokens < limit)
+                                log.warn(
+                                        "Daily token quota reached for user {} ({} / {})",
+                                        userId,
+                                        total,
+                                        limit);
+                        })
+                .then();
     }
 
     public long tokensUsedToday(String userId) {

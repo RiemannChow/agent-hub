@@ -22,7 +22,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Mono;
-import reactor.core.publisher.SignalType;
 
 /**
  * 上下文窗口组装器：<b>预算窗口 + 滚动摘要</b>，替代原先写死的「最近 8 条硬截断」。
@@ -347,13 +346,13 @@ public class ContextWindowAssembler {
                 .defaultIfEmpty("")
                 .map(text -> truncate(text.trim(), props.getSummaryMaxChars()))
                 .timeout(props.getSummaryTimeout())
-                .doFinally(
-                        signal -> {
-                            // 取消（客户端断开）时不入账；其余终止路径（正常完成 / 错误降级）都记一次
-                            if (signal != SignalType.CANCEL) {
-                                telemetry.recordModelCall(usage.get(), userId);
-                            }
-                        })
+                .materialize()
+                .flatMap(
+                        signal ->
+                                telemetry
+                                        .recordModelCallAsync(usage.get(), userId)
+                                        .thenReturn(signal))
+                .<String>dematerialize()
                 .onErrorResume(
                         e -> {
                             log.warn(

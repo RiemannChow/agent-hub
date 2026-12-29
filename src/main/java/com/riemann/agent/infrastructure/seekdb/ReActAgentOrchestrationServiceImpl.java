@@ -136,7 +136,6 @@ public class ReActAgentOrchestrationServiceImpl implements AgentOrchestrationSer
                     ActiveTurnRegistry.ActiveTurn turn =
                             new ActiveTurnRegistry.ActiveTurn(
                                     conversationId, userId, sessionId, Instant.now());
-                    turnRegistry.register(turn);
                     Timer.Sample turnSample = metrics.startTurn();
 
                     // 召回该用户的长期记忆（最近 N 条），作为本轮上下文背景注入。
@@ -163,9 +162,9 @@ public class ReActAgentOrchestrationServiceImpl implements AgentOrchestrationSer
                                                                             AgentCallContext
                                                                                     .depthOf(
                                                                                             attributes))))
+                            .transform(events -> turnRegistry.track(turn, events))
                             .doFinally(
                                     signal -> {
-                                        turnRegistry.unregister(turn);
                                         metrics.stopTurn(
                                                 turnSample, AgentMetrics.outcomeOf(signal));
                                         if (signal == SignalType.CANCEL) {

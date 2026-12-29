@@ -6,6 +6,7 @@ import io.agentscope.core.event.ToolResultEndEvent;
 import io.agentscope.core.model.ChatUsage;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
 /**
  * 在框架事件流上挂一层「旁路计量」。
@@ -44,22 +45,24 @@ public class TurnTelemetry {
             String userId,
             TurnTokenBudget budget,
             Runnable onExceeded) {
-        return upstream.doOnNext(
+        return upstream.concatMap(
                 event -> {
                     if (event instanceof ModelCallEndEvent model) {
                         metrics.recordModelUsage(model.getUsage());
                         if (model.getUsage() != null) {
                             long tokens = model.getUsage().getTotalTokens();
-                            quota.recordTokens(userId, tokens);
+
                             if (budget != null && budget.record(tokens) && onExceeded != null) {
                                 onExceeded.run();
                             }
+                            return quota.recordTokensAsync(userId, tokens).thenReturn(event);
                         }
                     } else if (event instanceof ToolResultEndEvent tool) {
                         metrics.recordToolCall(
                                 tool.getToolCallName(),
                                 tool.getState() == null ? "unknown" : tool.getState().name());
                     }
+                    return Mono.just(event);
                 });
     }
 
@@ -74,10 +77,10 @@ public class TurnTelemetry {
      * @param usage 该次调用最后一个 {@code ChatResponse} 携带的用量（可能为 null）
      * @param userId 调用归属的用户，用于累计每日 token 预算
      */
-    public void recordModelCall(ChatUsage usage, String userId) {
+    public Mono<Void> recordModelCallAsync(ChatUsage usage, String userId) {
         metrics.recordModelUsage(usage);
-        if (usage != null) {
-            quota.recordTokens(userId, usage.getTotalTokens());
-        }
+        return usage == null
+                ? Mono.empty()
+                : quota.recordTokensAsync(userId, usage.getTotalTokens());
     }
 }

@@ -31,7 +31,12 @@ class ConversationCommitTest {
         when(extractor.extract(anyString(), anyString(), anyString()))
                 .thenReturn(Mono.just(List.of()));
         return new ConversationAppService(
-                        repo, agent, extractor, null, mock(AgentQuotaService.class))
+                        repo,
+                        agent,
+                        extractor,
+                        null,
+                        new AgentQuotaService(
+                                new com.riemann.agent.application.quota.AgentQuotaProperties()))
                 .chat("alice", "question", id);
     }
 

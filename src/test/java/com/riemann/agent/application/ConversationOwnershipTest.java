@@ -44,7 +44,8 @@ class ConversationOwnershipTest {
                 mock(AgentOrchestrationService.class),
                 mock(MemoryExtractor.class),
                 mock(MemoryService.class),
-                mock(AgentQuotaService.class));
+                new AgentQuotaService(
+                        new com.riemann.agent.application.quota.AgentQuotaProperties()));
     }
 
     @Test

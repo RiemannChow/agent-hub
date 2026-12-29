@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.Optional;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import reactor.core.publisher.Flux;
 
 /**
  * Maps a client-visible conversationId to the per-turn (userId, sessionId) pair that AgentScope
@@ -27,6 +28,10 @@ public class ActiveTurnRegistry {
     @Autowired
     public ActiveTurnRegistry(ActiveTurnStore store) {
         this.store = store;
+    }
+
+    public <T> Flux<T> track(ActiveTurn turn, Flux<T> events) {
+        return store.track(turn, events);
     }
 
     public void register(ActiveTurn turn) {
