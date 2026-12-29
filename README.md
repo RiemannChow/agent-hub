@@ -184,8 +184,9 @@ java -jar target/agent-hub-1.0.0.jar --spring.profiles.active=oceanbase
 
 The default `local` backend keeps quota counters, A2A tasks and approvals in process. To run more
 than one replica, set `AGENT_STATE_BACKEND=redis` and `REDIS_HOST`/`REDIS_PORT`; quota, A2A tasks,
-push configs, approvals, active turns, signature nonces and SSE replay are then shared, and
-stop/approval commands are routed to the replica that owns the resource.
+push configs, approvals, active turns and signature nonces are then shared. Stop and approval
+commands are routed to the owning replica. Redis forwards live SSE events. Each replica buffers
+events starting when it subscribes. Reload conversation history for earlier messages.
 
 ### Workflow retries and cost
 
