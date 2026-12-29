@@ -285,7 +285,11 @@ public class AgentChatController {
                 .onErrorMap(
                         AccessDeniedException.class,
                         e -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Forbidden"))
-                .thenMany(eventBus.flux(id).map(this::toSse));
+                .switchIfEmpty(
+                        Mono.error(
+                                new ResponseStatusException(
+                                        HttpStatus.NOT_FOUND, "Conversation not found")))
+                .flatMapMany(detail -> eventBus.flux(id).map(this::toSse));
     }
 
     /** 列出某用户的历史会话（侧边栏）。 */

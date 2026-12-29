@@ -4,11 +4,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.riemann.agent.domain.AgentEvent;
 import com.riemann.agent.domain.ConversationId;
+import com.riemann.agent.infrastructure.state.EventBusBridge;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import reactor.core.publisher.Sinks;
+import reactor.test.StepVerifier;
 
 /** Regression tests for issue #21: the event bus must stay bounded and release completed turns. */
 class ConversationEventBusTest {
@@ -21,6 +26,42 @@ class ConversationEventBusTest {
 
     private static AgentEvent token(String text) {
         return new AgentEvent.Token(text);
+    }
+
+    @Test
+    void firstRemoteSubscriptionAndNextTurnUseFreshBridges() {
+        List<Sinks.Many<AgentEvent>> feeds = new ArrayList<>();
+        AtomicInteger disposed = new AtomicInteger();
+        EventBusBridge bridge =
+                (id, sink, publish) -> {
+                    assertThat(publish).isFalse();
+                    feeds.add(sink);
+                    return disposed::incrementAndGet;
+                };
+        var beans = new DefaultListableBeanFactory();
+        beans.registerSingleton("bridge", bridge);
+        var bus =
+                new ConversationEventBus(
+                        new ConversationEventBusProperties(),
+                        beans.getBeanProvider(EventBusBridge.class));
+        StepVerifier.create(bus.flux(ID))
+                .then(() -> feeds.getFirst().tryEmitNext(token("first")))
+                .expectNext(token("first"))
+                .thenCancel()
+                .verify();
+        StepVerifier.create(bus.flux(ID))
+                .expectNext(token("first"))
+                .then(() -> feeds.getFirst().tryEmitComplete())
+                .verifyComplete();
+        assertThat(bus.size()).isZero();
+        assertThat(disposed.get()).isOne();
+        StepVerifier.create(bus.flux(ID))
+                .then(() -> feeds.getLast().tryEmitNext(token("second")))
+                .expectNext(token("second"))
+                .then(() -> feeds.getLast().tryEmitComplete())
+                .verifyComplete();
+        assertThat(feeds).hasSize(2);
+        assertThat(disposed.get()).isEqualTo(2);
     }
 
     @Test

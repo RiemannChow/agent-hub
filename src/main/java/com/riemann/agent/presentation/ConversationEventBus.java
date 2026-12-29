@@ -40,9 +40,8 @@ import reactor.core.publisher.Sinks;
  * additionally adds a TTL sweep and a hard capacity cap so that even a stalled upstream that never
  * terminates cannot grow the heap without bound.
  *
- * <p><b>Still single-instance only:</b> sinks live in this JVM's heap. Multi-instance deployments
- * need Redis / a message broker for SSE, cancellation and quota state; that is tracked separately
- * and is not solved by these bounds.
+ * <p>The optional Redis bridge forwards live events. The bounded replay buffer is local to each
+ * replica and starts at that replica's subscription time.
  */
 @Component
 public class ConversationEventBus {
@@ -112,11 +111,24 @@ public class ConversationEventBus {
             Instant now = Instant.now();
             Sinks.Many<AgentEvent> sink = Sinks.many().replay().limit(props.getMaxReplayEvents());
             EventBusBridge.Handle handle = bridge.attach(id.value(), sink, false);
-            entry =
-                    sinks.putIfAbsent(
-                            id.value(), new Entry(sink, now, now.plus(props.getTtl()), handle));
-            if (entry != null) {
+            Entry candidate = new Entry(sink, now, now.plus(props.getTtl()), handle);
+            Entry previous = sinks.putIfAbsent(id.value(), candidate);
+            if (previous == null) {
+                entry = candidate;
+                // Release a completed remote turn even if its last HTTP subscriber disconnected.
+                sink.asFlux()
+                        .ignoreElements()
+                        .doFinally(
+                                signal -> {
+                                    if (sinks.remove(id.value(), candidate))
+                                        candidate.disposeBridge();
+                                })
+                        .subscribe(
+                                ignored -> {}, error -> log.debug("Remote stream closed", error));
+                evictIfNeeded();
+            } else {
                 handle.dispose();
+                entry = previous;
             }
         }
         if (entry == null) {
@@ -161,16 +173,13 @@ public class ConversationEventBus {
     /** Visible for tests: sweep with an explicit clock instant. */
     void sweep(Instant now) {
         int before = sinks.size();
-        sinks.entrySet()
-                .removeIf(
-                        e -> {
-                            if (!e.getValue().expired(now)) {
-                                return false;
-                            }
-                            e.getValue().sink().tryEmitComplete();
-                            e.getValue().disposeBridge();
-                            return true;
-                        });
+        sinks.forEach(
+                (key, entry) -> {
+                    if (entry.expired(now) && sinks.remove(key, entry)) {
+                        entry.sink().tryEmitComplete();
+                        entry.disposeBridge();
+                    }
+                });
         int removed = before - sinks.size();
         if (removed > 0) {
             log.debug("[SSE] Evicted {} expired sinks, {} remaining", removed, sinks.size());
