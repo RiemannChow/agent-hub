@@ -38,6 +38,11 @@ spec:
             # Production auth settings. Secrets themselves come from agent-hub-secret.
             - name: AGENT_AUTH_SMS_MODE
               value: http
+            - name: AGENT_SMS_GATEWAY_URL
+              valueFrom:
+                secretKeyRef:
+                  name: agent-hub-secret
+                  key: AGENT_SMS_GATEWAY_URL
             - name: AGENT_WECHAT_DEMO_CONFIRM
               value: "false"
             # Switch to `redis` before increasing replicas; requires a reachable Redis service.
@@ -48,7 +53,7 @@ spec:
           envFrom:
             - secretRef:
                 name: agent-hub-secret
-                optional: true
+                optional: false
           readinessProbe:
             httpGet:
               path: /actuator/health/readiness
@@ -77,6 +82,11 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            - name: shares
+              mountPath: /app/data/shares
       volumes:
+        # Use a persistent claim if links must survive Pod replacement.
+        - name: shares
+          emptyDir: {}
         - name: tmp
           emptyDir: {}
