@@ -56,12 +56,14 @@ used as a CI gate once a baseline is established.
 
 ## CI credential preflight
 
-The GitHub Actions job probes the model gateway with `AGENT_MODEL_API_KEY`
-before booting the stack. A disabled/expired gateway package returns HTTP 401
-or 403 and makes **every** trajectory case fail for reasons unrelated to the
-agent, so in that situation the job records `status: "skipped"` in the report
-and warns instead of reporting a false regression. Other HTTP statuses do not
-trigger a skip.
+The preflight requests a short assistant reply before building the stack. A
+missing key or an HTTP 401/403 skips the golden-set job and publishes a
+`skipped` report with zero cases and no pass rate. Check the job summary and
+report status before interpreting a successful workflow. Network failures,
+other non-success responses and malformed replies fail preflight unless the
+configured fallback returns a valid reply. A missing report, an empty run
+or a failed case fails the evaluation. The report retains the case counts
+and includes a `passed`, `failed` or `skipped` status.
 
 To restore evaluation, either renew the `AGENT_MODEL_API_KEY` secret / the
 LKEAP package, or configure a fallback:
