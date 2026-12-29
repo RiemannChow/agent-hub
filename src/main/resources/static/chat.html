@@ -543,10 +543,9 @@ const shareBtn = $('shareBtn');
 
 const USER_ID = 'web-user';
 let conversationId = '';
-// 当前正在读的 SSE reader；「停止」时用它断开本地读取
-let activeReader = null;
-let stopRequested = false;
-let busy = false;
+let activeTurn = null;
+let historyRequest = null;
+const stopping = new Map();
 let currentMessages = [];   // 当前对话的消息快照，用于分享/导出
 
 // ===== 登录态守卫 =====
@@ -616,13 +615,14 @@ function setConvTitle(text) {
 function enableShare() { shareBtn.disabled = false; }
 
 // ===== 消息渲染（同时记录到 currentMessages） =====
-function addUserMessage(text) {
-    currentMessages.push({ type: 'user', content: text });
+function addUserMessage(text, record = true) {
+    if (record) currentMessages.push({ type: 'user', content: text });
     const wrap = document.createElement('div'); wrap.className = 'msg user';
     const r = document.createElement('div'); r.className = 'role'; r.textContent = '我';
     const b = document.createElement('div'); b.className = 'bubble'; b.textContent = text;
     wrap.appendChild(r); wrap.appendChild(b); messagesEl.appendChild(wrap); scrollToBottom();
     if (!conversationId) setConvTitle(text);
+    return wrap;
 }
 function newAgentMessage() {
     const wrap = document.createElement('div'); wrap.className = 'msg agent';
@@ -951,13 +951,24 @@ function parseSSE(buffer) {
 
 async function send() {
     const text = inputEl.value.trim();
-    if (!text || busy) return;
-    busy = true; sendBtn.disabled = true; setStatus('busy', '思考中…');
+    if (!text || activeTurn || historyRequest) return;
+    const turn = { controller: new AbortController(), reader: null, id: conversationId };
+    activeTurn = turn;
+    sendBtn.disabled = true; setStatus('busy', '思考中…');
     // 生成中把「发送」换成「停止」
     sendBtn.classList.add('hidden'); stopBtn.classList.remove('hidden'); stopBtn.disabled = false;
-    stopRequested = false;
     const attachmentNote = pendingAttachments.length ? '\n（附 ' + pendingAttachments.length + ' 个文件）' : '';
-    addUserMessage(text + attachmentNote);
+    const totalBytes = pendingAttachments.reduce((n, file) =>
+        n + Math.floor(file.data.replace(/=+$/, '').length * 3 / 4), 0);
+    if (totalBytes > 6 * 1024 * 1024) {
+        resetTurn();
+        addToolCard('附件', '附件总大小超过 6 MiB，请移除部分附件后重试。', true);
+        setStatus('err', '附件过大');
+        return;
+    }
+    const prompt = addUserMessage(text + attachmentNote);
+    const draft = inputEl.value;
+    let accepted = false;
     const outgoingAttachments = pendingAttachments;
     pendingAttachments = []; renderAttachments();
     inputEl.value = ''; inputEl.style.height = 'auto';
@@ -970,16 +981,24 @@ async function send() {
         attachments: outgoingAttachments
     });
     try {
+        // A stop request targets the conversation, so finish it before reusing that ID.
+        if (stopping.has(turn.id)) await stopping.get(turn.id);
+        if (activeTurn !== turn) return;
         const resp = await authFetch('/api/agent/chat', {
+            signal: turn.controller.signal,
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload
         });
+        if (activeTurn !== turn) return;
+        if (resp.status === 413) throw new Error('附件过大，请缩小后重试 (HTTP 413)');
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
         const reader = resp.body.getReader();
-        activeReader = reader;
+        accepted = true;
+        turn.reader = reader;
         const decoder = new TextDecoder('utf-8');
         let buffer = '';
         while (true) {
             const { value, done } = await reader.read();
+            if (activeTurn !== turn) return;
             if (done) break;
             buffer += decoder.decode(value, { stream: true });
             const parsed = parseSSE(buffer); buffer = parsed.leftover;
@@ -1054,44 +1073,56 @@ async function send() {
                 }
             }
         }
-    } catch (err) { addToolCard('连接错误', String(err), true); setStatus('err', '连接失败'); }
-    finally {
-        if (!hadToken && !thinkWrap) {
-            const b = newAgentMessage();
-            b.textContent = stopRequested ? '（已停止生成）' : '（无内容返回）';
+    } catch (err) {
+        if (activeTurn !== turn) return;
+        if (!accepted) {
+            prompt.remove();
+            currentMessages.pop();
+            if (!inputEl.value) inputEl.value = draft;
+            pendingAttachments = outgoingAttachments.concat(pendingAttachments);
+            renderAttachments();
         }
-        busy = false; sendBtn.disabled = false;
-        activeReader = null;
-        // 恢复按钮状态
-        sendBtn.classList.remove('hidden'); stopBtn.classList.add('hidden'); stopBtn.disabled = false;
-        if (stopRequested) { setStatus('on', '已停止'); stopRequested = false; }
-        if (conversationId) loadHistory();
-        if (!conversationId) setStatus('on', '已连接');
+        addToolCard('连接错误', String(err), true);
+        setStatus('err', '连接失败');
+    } finally {
+        if (activeTurn === turn) {
+            resetTurn();
+            if (accepted && !hadToken && !thinkWrap) newAgentMessage().textContent = '（无内容返回）';
+            if (conversationId) loadHistory();
+        }
     }
 }
 
-/**
- * 停止生成。
- *
- * 两步都做：
- *  1) 调 stop 接口显式通知后端中断本轮（置位 AgentScope 的 interrupt 标志）；
- *  2) cancel 本地 reader，让 UI 立刻恢复可用。
- * 即使第 1 步失败（例如首轮还没拿到 conversationId），第 2 步触发的断连也会让服务端
- * 在 CANCEL 回调里中断本轮，不会出现「前端停了、后端还在烧 token」。
- */
-async function stopGeneration() {
-    if (!busy || stopRequested) return;
-    stopRequested = true;
-    stopBtn.disabled = true;
-    setStatus('busy', '正在停止…');
-    if (conversationId) {
-        try {
-            await authFetch('/api/agent/chat/' + encodeURIComponent(conversationId) + '/stop', { method: 'POST' });
-        } catch (_) { /* 忽略：下面的 reader.cancel() 也会触发服务端断开取消 */ }
+function resetTurn() {
+    activeTurn = null;
+    sendBtn.disabled = false;
+    sendBtn.classList.remove('hidden');
+    stopBtn.classList.add('hidden');
+    stopBtn.disabled = false;
+}
+
+function stopGeneration() {
+    const turn = activeTurn;
+    if (!turn) return;
+    resetTurn();
+    turn.controller.abort();
+    if (turn.reader) turn.reader.cancel().catch(() => {});
+    setStatus('on', '已停止');
+    if (turn.id && !stopping.has(turn.id)) {
+        const request = authFetch('/api/agent/chat/' + encodeURIComponent(turn.id) + '/stop', {
+            method: 'POST', signal: AbortSignal.timeout(5000)
+        }).catch(() => {}).finally(() => stopping.delete(turn.id));
+        stopping.set(turn.id, request);
     }
-    if (activeReader) {
-        try { await activeReader.cancel(); } catch (_) { /* 已关闭 */ }
-    }
+}
+
+function leaveConversation() {
+    stopGeneration();
+    if (historyRequest) historyRequest.abort();
+    historyRequest = null;
+    sendBtn.disabled = false;
+    shareBtn.disabled = true;
+    $('turnUsage').textContent = '';
 }
 
 // ===== 历史会话 =====
@@ -1133,15 +1164,20 @@ function renderHistory(filter) {
     });
 }
 async function openConversation(id) {
-    if (busy) return;
+    leaveConversation();
+    const request = new AbortController();
+    historyRequest = request;
+    sendBtn.disabled = true;
     conversationId = id; currentMessages = [];
     messagesEl.innerHTML = '';
     try {
-        const resp = await authFetch('/api/agent/conversations/' + encodeURIComponent(id));
+        const resp = await authFetch('/api/agent/conversations/' + encodeURIComponent(id), { signal: request.signal });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
         const detail = await resp.json();
+        if (historyRequest !== request) return;
         currentMessages = detail.messages.map(m => ({ type: m.type, content: m.content, toolName: m.toolName, arguments: m.arguments }));
         detail.messages.forEach(m => {
-            if (m.type === 'user') addUserMessage(m.content || '');
+            if (m.type === 'user') addUserMessage(m.content || '', false);
             else if (m.type === 'assistant') { const b = newAgentMessage(); b.innerHTML = renderMarkdown(stripMarkdownTable(m.content || '')); }
             else if (m.type === 'tool_call') addToolCard('调用工具 ' + (m.toolName || ''), m.arguments || '');
             else if (m.type === 'tool_result') {
@@ -1154,9 +1190,20 @@ async function openConversation(id) {
         setStatus('on', '会话 ' + id.slice(0,8));
         enableShare();
         loadHistory();
-    } catch (e) { addToolCard('加载失败', String(e), true); }
+    } catch (e) {
+        if (historyRequest === request) {
+            conversationId = '';
+            addToolCard('加载失败', String(e), true);
+        }
+    } finally {
+        if (historyRequest === request) {
+            historyRequest = null;
+            sendBtn.disabled = false;
+        }
+    }
 }
 function newConversation() {
+    leaveConversation();
     conversationId = ''; currentMessages = [];
     messagesEl.innerHTML = ''; setConvTitle(''); setStatus('on', '新对话');
     shareBtn.disabled = true;
