@@ -117,7 +117,6 @@ public class OceanBaseOrchestrationServiceImpl implements AgentOrchestrationServ
                     ActiveTurnRegistry.ActiveTurn turn =
                             new ActiveTurnRegistry.ActiveTurn(
                                     conversationId, userId, sessionId, Instant.now());
-                    turnRegistry.register(turn);
                     Timer.Sample turnSample = metrics.startTurn();
 
                     // 上下文组装：预算窗口 + 溢出部分摘要（与 seekdb 版共用同一实现）。
@@ -223,9 +222,9 @@ public class OceanBaseOrchestrationServiceImpl implements AgentOrchestrationServ
                                                 .concatWithValues(
                                                         new AgentEvent.Completed(conversationId));
                                     })
+                            .transform(events -> turnRegistry.track(turn, events))
                             .doFinally(
                                     signal -> {
-                                        turnRegistry.unregister(turn);
                                         metrics.stopTurn(
                                                 turnSample, AgentMetrics.outcomeOf(signal));
                                         if (signal == SignalType.CANCEL) {

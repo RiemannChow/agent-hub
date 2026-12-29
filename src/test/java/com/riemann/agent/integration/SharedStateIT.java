@@ -2,10 +2,16 @@ package com.riemann.agent.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.riemann.agent.application.ConversationAppService;
+import com.riemann.agent.application.MemoryExtractor;
+import com.riemann.agent.application.quota.AgentQuotaService;
+import com.riemann.agent.auth.AuthenticatedUser;
 import com.riemann.agent.domain.AgentEvent;
 import com.riemann.agent.domain.AgentOrchestrationService;
+import com.riemann.agent.domain.Conversation;
 import com.riemann.agent.infrastructure.a2a.A2aTaskStoreProperties;
 import com.riemann.agent.infrastructure.execution.ActiveTurnRegistry.ActiveTurn;
+import com.riemann.agent.infrastructure.inmemory.InMemoryConversationRepository;
 import com.riemann.agent.infrastructure.nacos.NacosAgentRegistry;
 import com.riemann.agent.infrastructure.seekdb.SeekDbDataSeeder;
 import com.riemann.agent.infrastructure.seekdb.books.BookDataImporter;
@@ -26,11 +32,15 @@ import com.riemann.agent.infrastructure.state.RedisQuotaState;
 import com.riemann.agent.infrastructure.state.RedisTaskStateStore;
 import com.riemann.agent.infrastructure.state.StateBackendProperties;
 import com.riemann.agent.infrastructure.state.TaskStateStore;
+import com.riemann.agent.presentation.AgentChatController;
+import com.riemann.agent.presentation.ConversationEventBus;
+import com.riemann.agent.presentation.ConversationEventBusProperties;
 import com.riemann.agent.presentation.a2a.protocol.Artifact;
 import com.riemann.agent.presentation.a2a.protocol.PushNotificationConfig;
 import com.riemann.agent.presentation.a2a.protocol.Task;
 import com.riemann.agent.presentation.a2a.protocol.TaskState;
 import com.riemann.agent.presentation.a2a.protocol.TaskStatus;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -48,6 +58,8 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.reactive.server.WebTestClient;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.MongoDBContainer;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
 import reactor.test.StepVerifier;
 
@@ -172,6 +184,91 @@ class SharedStateIT {
         assertThat(turns).isInstanceOf(RedisActiveTurnStore.class);
         assertThat(approvals).isInstanceOf(RedisApprovalStore.class);
         assertThat(eventBridge).isInstanceOf(RedisEventBridge.class);
+    }
+
+    @Test
+    void chatPostReleasesRedisQuotaAndActiveTurn(@Autowired AgentQuotaService service) {
+        String user = "chat-" + System.nanoTime();
+        ActiveTurn turn = new ActiveTurn(user, user, "session", Instant.now());
+        AgentOrchestrationService agent =
+                new AgentOrchestrationService() {
+                    public Flux<AgentEvent> converse(Conversation conversation, String prompt) {
+                        return turns.track(
+                                turn,
+                                Flux.just(
+                                        new AgentEvent.Token("hello"),
+                                        new AgentEvent.Completed(user)));
+                    }
+
+                    public boolean cancel(String id) {
+                        return false;
+                    }
+                };
+        MemoryExtractor extractor =
+                new MemoryExtractor(null, null) {
+                    @Override
+                    public Mono<List<String>> extract(String prompt, String answer, String id) {
+                        return Mono.just(List.of());
+                    }
+                };
+        var app =
+                new ConversationAppService(
+                        new InMemoryConversationRepository(), agent, extractor, null, service);
+        var controller =
+                new AgentChatController(
+                        app, new ConversationEventBus(new ConversationEventBusProperties()));
+        byte[] response =
+                WebTestClient.bindToController(controller)
+                        .webFilter(
+                                (exchange, chain) -> {
+                                    AuthenticatedUser.bind(exchange, user);
+                                    return chain.filter(exchange);
+                                })
+                        .build()
+                        .post()
+                        .uri("/api/agent/chat")
+                        .bodyValue(
+                                new AgentChatController.ChatRequest(null, "test chat", user, null))
+                        .exchange()
+                        .expectStatus()
+                        .isOk()
+                        .expectBody()
+                        .returnResult()
+                        .getResponseBody();
+        assertThat(new String(response, StandardCharsets.UTF_8))
+                .contains("event:token", "event:completed")
+                .doesNotContain("event:error");
+        assertThat(secondQuota().concurrentTurns(user)).isZero();
+        assertThat(secondTurns().find(user)).isEmpty();
+    }
+
+    @Test
+    void reactiveQuotaReleasesOnlyItsOwnSlotAndAccountsTokens() {
+        String user = "reactive-" + System.nanoTime();
+        StepVerifier.create(
+                        quota.withSlot(
+                                        user,
+                                        100,
+                                        1,
+                                        code -> {
+                                            assertThat(code).isZero();
+                                            return secondQuota()
+                                                    .withSlot(
+                                                            user,
+                                                            100,
+                                                            1,
+                                                            second -> {
+                                                                assertThat(second).isEqualTo(2);
+                                                                return quota.recordTokensAsync(
+                                                                                user, 12, 100)
+                                                                        .flux();
+                                                            });
+                                        })
+                                .subscribeOn(reactor.core.scheduler.Schedulers.parallel()))
+                .expectNext(12L)
+                .verifyComplete();
+        assertThat(secondQuota().concurrentTurns(user)).isZero();
+        assertThat(secondQuota().tokensUsedToday(user)).isEqualTo(12L);
     }
 
     @Test

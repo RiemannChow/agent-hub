@@ -124,12 +124,7 @@ public class ConversationAppService {
             ConversationId conversationId,
             Map<String, Object> attributes) {
         Map<String, Object> attrs = (attributes == null) ? Map.of() : attributes;
-        return Flux.defer(
-                () -> {
-                    quota.acquire(userId);
-                    return doChat(userId, userInput, conversationId, attrs)
-                            .doFinally(signal -> quota.release(userId));
-                });
+        return quota.withQuota(userId, () -> doChat(userId, userInput, conversationId, attrs));
     }
 
     private Flux<AgentEvent> doChat(

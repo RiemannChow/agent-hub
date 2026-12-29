@@ -54,6 +54,7 @@ public class RedisCommandBus extends RedisSupport implements CommandBus {
                         e -> log.error("[state] Approval command subscription failed", e));
 
         redis.listenTo(ChannelTopic.of(cancelChannel()))
+                .publishOn(reactor.core.scheduler.Schedulers.boundedElastic())
                 .map(msg -> msg.getMessage())
                 .subscribe(
                         conversationId -> {

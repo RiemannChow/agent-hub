@@ -165,17 +165,13 @@ public class AgentChatController {
                         })
                 // 客户端断开（关标签页/网关超时/前端点停止后 abort）→ CANCEL：
                 // 1) dispose 上游，停止继续向 sink 灌事件；
-                // 2) 通知编排层中断本轮，让 Agent 不再发起下一轮推理。
                 // 无论 CANCEL / ON_COMPLETE / ON_ERROR，最后都要释放 sink（issue #21）。
                 .doFinally(
                         signal -> {
                             if (signal == SignalType.CANCEL) {
                                 upstream.dispose();
-                                boolean cancelled = appService.cancelTurn(id.value());
-                                log.info(
-                                        "客户端断开，已取消会话 {} 的当前轮次（interrupted={}）",
-                                        id.value(),
-                                        cancelled);
+                                // The owning orchestration interrupts its exact session on cancel.
+                                // A second conversation-wide lookup can interrupt the next turn.
                             }
                             // Release on EVERY termination signal. Previously only CANCEL removed
                             // the sink, so a completed turn leaked its whole replay buffer.
@@ -230,19 +226,21 @@ public class AgentChatController {
                         e -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Forbidden"))
                 .then(
                         Mono.defer(
-                                () -> {
-                                    boolean cancelled = appService.cancelTurn(conversationId);
-                                    return Mono.just(
-                                            Map.of(
-                                                    "conversationId",
-                                                    conversationId,
-                                                    "cancelled",
-                                                    cancelled,
-                                                    "note",
-                                                    cancelled
-                                                            ? "已请求中断，当前这次模型/工具调用返回后即停止"
-                                                            : "该会话当前没有正在生成的轮次"));
-                                }));
+                                        () -> {
+                                            boolean cancelled =
+                                                    appService.cancelTurn(conversationId);
+                                            return Mono.just(
+                                                    Map.<String, Object>of(
+                                                            "conversationId",
+                                                            conversationId,
+                                                            "cancelled",
+                                                            cancelled,
+                                                            "note",
+                                                            cancelled
+                                                                    ? "已请求中断，当前这次模型/工具调用返回后即停止"
+                                                                    : "该会话当前没有正在生成的轮次"));
+                                        })
+                                .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic()));
     }
 
     /** 把领域异常翻译成前端可判别的错误码（前端据此决定是提示「稍后再试」还是「明天再来」）。 */
