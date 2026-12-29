@@ -183,7 +183,7 @@ public class ConversationAppService {
                     Flux<AgentEvent> events =
                             orchestration
                                     .converse(withUser, userInput, attributes)
-                                    .doOnNext(
+                                    .concatMap(
                                             ev -> {
                                                 if (ev instanceof AgentEvent.ToolCalling tc) {
                                                     captured.add(
@@ -213,74 +213,45 @@ public class ConversationAppService {
                                                                         Instant.ofEpochMilli(
                                                                                 seq[0]++)));
                                                     }
-                                                    if (outboxStore != null) {
-                                                        outboxStore.enqueue(
-                                                                OutboxEvent.of(
-                                                                        conv.id().value(),
-                                                                        "MESSAGES_APPEND",
-                                                                        "count="
-                                                                                + captured.size()));
-                                                        outboxStore.enqueue(
-                                                                OutboxEvent.of(
-                                                                        conv.id().value(),
-                                                                        "AGENT_STATE_UPDATE",
-                                                                        "status=IDLE"));
-                                                    }
-                                                    // 持久化本轮产生的工具/助手消息（增量，避免重复插入历史）
-                                                    repository
-                                                            .appendMessages(withUser.id(), captured)
-                                                            .subscribe();
-                                                    // 更新 Agent 运行态
-                                                    repository
-                                                            .updateAgentState(
-                                                                    conv.id(),
-                                                                    conv.agentState()
-                                                                            .incStep()
-                                                                            .withStatus("IDLE"))
-                                                            .subscribe();
-                                                    // 异步抽取本轮稳定事实 → 写入长期记忆（使用正确 userId，非工具里的错乱 id）。
-                                                    // 不阻塞 SSE 响应；结果于下一轮被语义召回注入上下文。
-                                                    // 用 concatMap（串行）而非 flatMap：保证去重/合并逻辑中“先查
-                                                    // nearest 再写”的
-                                                    // 读取-修改-写入不被并发打乱（否则同批次的重复事实会同时看到空表而双双插入）。
-                                                    if (!text.isBlank()) {
-                                                        // 异步抽取本轮稳定事实 → 写入长期记忆（使用正确 userId，非工具里的错乱
-                                                        // id）。
-                                                        // 不阻塞 SSE 响应；结果于下一轮被语义召回注入上下文。
-                                                        // 用 concatMap（串行）而非 flatMap：保证去重/合并逻辑中“先查
-                                                        // nearest 再写”的
-                                                        // 读取-修改-写入不被并发打乱（否则同批次的重复事实会同时看到空表而双双插入）。
-                                                        //
-                                                        // 这里的 .subscribe()
-                                                        // 必须带超时与错误处理：之前是裸订阅，模型调用挂住会泄漏、
-                                                        // 异常被 Reactor
-                                                        // 默认钩子吞掉（ErrorCallbackNotImplemented，严重时直接终止进程），
-                                                        // 与上一轮修的 backfill() 是同一个坑。记忆抽取是「尽力而为」的边车任务，
-                                                        // 任何失败都只能降级（warn + 丢弃本轮事实），绝不能影响本次回答。
-                                                        memoryExtractor
-                                                                .extract(userInput, text, userId)
-                                                                .flatMapMany(Flux::fromIterable)
-                                                                .concatMap(
-                                                                        fact ->
-                                                                                memoryService.save(
-                                                                                        userId,
-                                                                                        fact))
-                                                                .timeout(EXTRACTION_TIMEOUT)
-                                                                .doOnError(
-                                                                        e ->
-                                                                                log.warn(
-                                                                                        "记忆抽取/落库失败，本轮事实暂不写入长期记忆（不影响本次回答）：{}",
-                                                                                        e
-                                                                                                .toString()))
-                                                                .onErrorResume(e -> Mono.empty())
-                                                                .subscribe();
-                                                    }
+                                                    List<Message> messages = List.copyOf(captured);
+                                                    AgentState next =
+                                                            conv.agentState()
+                                                                    .incStep()
+                                                                    .withStatus("IDLE");
+                                                    return repository
+                                                            .finishTurn(conv.id(), messages, next)
+                                                            .doOnSuccess(
+                                                                    ignored ->
+                                                                            afterCommit(
+                                                                                    conv.id(),
+                                                                                    messages.size(),
+                                                                                    userId,
+                                                                                    userInput,
+                                                                                    text))
+                                                            .thenReturn(ev);
                                                 }
+                                                return Mono.just(ev);
                                             });
-
-                    // 3) 先落库用户消息，再流式吐出编排事件
                     return persistUser.thenMany(events);
                 });
+    }
+
+    private void afterCommit(
+            ConversationId id, int count, String userId, String userInput, String text) {
+        if (outboxStore != null) {
+            outboxStore.enqueue(OutboxEvent.of(id.value(), "MESSAGES_APPEND", "count=" + count));
+            outboxStore.enqueue(OutboxEvent.of(id.value(), "AGENT_STATE_UPDATE", "status=IDLE"));
+        }
+        if (text.isBlank()) return;
+        // Memory extraction is optional and must not delay a committed turn.
+        Mono.defer(() -> memoryExtractor.extract(userInput, text, userId))
+                .flatMapMany(Flux::fromIterable)
+                .concatMap(fact -> memoryService.save(userId, fact))
+                .timeout(EXTRACTION_TIMEOUT)
+                .doOnError(
+                        e -> log.warn("Skipping memory extraction after commit: {}", e.toString()))
+                .onErrorResume(e -> Mono.empty())
+                .subscribe();
     }
 
     private Conversation createConversation(String userId, ConversationId id) {

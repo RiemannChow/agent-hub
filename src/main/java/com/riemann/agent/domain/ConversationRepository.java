@@ -41,4 +41,9 @@ public interface ConversationRepository {
     Flux<Conversation> findByUserId(String userId);
 
     Mono<Void> updateAgentState(ConversationId id, AgentState state);
+
+    /** Commit a turn before telling clients its history is available. */
+    default Mono<Void> finishTurn(ConversationId id, List<Message> messages, AgentState state) {
+        return appendMessages(id, messages).then(Mono.defer(() -> updateAgentState(id, state)));
+    }
 }
