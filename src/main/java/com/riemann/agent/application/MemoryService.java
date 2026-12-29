@@ -92,21 +92,19 @@ public class MemoryService {
         String embedding = LocalEmbedder.embedToSql(c);
         return repository
                 .nearest(userId, embedding)
-                .flatMap(
-                        n -> {
-                            if (n.distance() < MERGE_DIST) {
-                                // 近重复：用信息量更大的一句覆盖（合并）
-                                String merged =
-                                        (c.length() >= n.memory().content().length())
-                                                ? c
-                                                : n.memory().content();
-                                return repository.updateContent(
-                                        n.memory().id(), merged, LocalEmbedder.embedToSql(merged));
-                            }
-                            return insertAndCap(userId, c);
+                .filter(neighbor -> neighbor.distance() < MERGE_DIST)
+                .map(
+                        neighbor -> {
+                            String previous = neighbor.memory().content();
+                            String merged = c.length() >= previous.length() ? c : previous;
+                            return repository.updateContent(
+                                    neighbor.memory().id(),
+                                    merged,
+                                    LocalEmbedder.embedToSql(merged));
                         })
-                .switchIfEmpty(Mono.defer(() -> insertAndCap(userId, c)))
-                .then();
+                // Choose the write before subscribing. Both writes complete without a value.
+                .switchIfEmpty(Mono.fromSupplier(() -> insertAndCap(userId, c)))
+                .flatMap(write -> write);
     }
 
     private Mono<Void> insertAndCap(String userId, String content) {
