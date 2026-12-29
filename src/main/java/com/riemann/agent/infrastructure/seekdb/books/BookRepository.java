@@ -23,7 +23,7 @@ import org.springframework.stereotype.Repository;
  * 混合检索的 RRF 融合在 {@link HybridSearchService} 中完成。
  */
 @Repository
-@Profile("!oceanbase")
+@Profile({"seekdb", "books-demo"})
 public class BookRepository {
 
     private static final Logger log = LoggerFactory.getLogger(BookRepository.class);

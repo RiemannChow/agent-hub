@@ -46,7 +46,7 @@ import reactor.core.publisher.SignalType;
  * 种强类型事件（io.agentscope.core.event.AgentEvent），本实现把它映射为 领域层事件流，并补发一条领域层的 Completed 事件作为会话结束标记。
  */
 @Service
-@Profile("seekdb")
+@Profile({"seekdb", "mongo"})
 public class ReActAgentOrchestrationServiceImpl implements AgentOrchestrationService {
 
     private final ReActAgent reactAgent;
@@ -77,7 +77,7 @@ public class ReActAgentOrchestrationServiceImpl implements AgentOrchestrationSer
             TurnTelemetry telemetry,
             AgentMetrics metrics,
             ContextWindowAssembler contextAssembler,
-            SeekDbConversationRepository seekDb,
+            @org.springframework.lang.Nullable SeekDbConversationRepository seekDb,
             AttachmentProcessor attachmentProcessor,
             AgentQuotaProperties quotaProperties,
             VerificationProperties verifyProperties,
@@ -263,7 +263,7 @@ public class ReActAgentOrchestrationServiceImpl implements AgentOrchestrationSer
         return withUsage.doFinally(
                 signal -> {
                     String leftover = sandboxState.activeSandbox();
-                    if (leftover != null && !leftover.isBlank()) {
+                    if (seekDb != null && leftover != null && !leftover.isBlank()) {
                         seekDb.dropSandbox(leftover).subscribe();
                     }
                 });

@@ -31,9 +31,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 
-/** Agent 装配配置。 通过 @Profile("seekdb") 限定：SeekDB 工具与 ReActAgent 仅在 seekdb 环境下存在。 */
+/** Shared ReAct runtime with profile-specific toolkits. */
 @Configuration
-@Profile("seekdb")
+@Profile({"seekdb", "mongo"})
 public class AgentConfig {
 
     /**
@@ -45,6 +45,7 @@ public class AgentConfig {
      * <p>{@code allowToolDeletion(true)} 是动态注册的前提：对端下线时要能把工具摘掉， 否则模型会一直看到一个调用必然失败的工具。
      */
     @Bean
+    @Profile("seekdb")
     public Toolkit agentToolkit(
             SeekHybridSearchTool seekHybridSearchTool,
             SeekForkSandboxTool seekForkSandboxTool,
@@ -135,7 +136,27 @@ public class AgentConfig {
      * </ul>
      */
     @Bean
+    @Profile("mongo")
+    public Toolkit mongoToolkit(
+            SaveMemoryTool memory,
+            @Qualifier("toolExecutionConfig") ExecutionConfig execution,
+            ConstrainGate gate,
+            ConstrainAudit audit,
+            LimenDecisionSource decisions) {
+        Toolkit toolkit =
+                new Toolkit(
+                        ToolkitConfig.builder()
+                                .allowToolDeletion(true)
+                                .executionConfig(execution)
+                                .build());
+        toolkit.registerTool(memory);
+        constrainAll(toolkit, gate, audit, decisions);
+        return toolkit;
+    }
+
+    @Bean
     public ReActAgent reactAgent(
+            org.springframework.core.env.Environment environment,
             AgentPersonaProvider personaProvider,
             Model agentModel,
             Toolkit agentToolkit,
@@ -152,10 +173,20 @@ public class AgentConfig {
                     boolean enablePendingToolRecovery) {
         AgentPersona persona = personaProvider.getPersona();
 
+        boolean mongo = environment.matchesProfiles("mongo");
+        String prompt =
+                mongo
+                        ? String.join(
+                                "\n",
+                                persona.roleName(),
+                                persona.domainDescription(),
+                                persona.outputFormat(),
+                                "Use only the conversation, recalled memories and available tools. Never claim to have queried external tables.")
+                        : persona.renderSystemPrompt();
         ReActAgent.Builder builder =
                 ReActAgent.builder()
-                        .name("seek-react-agent")
-                        .sysPrompt(persona.renderSystemPrompt())
+                        .name(mongo ? "mongo-react-agent" : "seek-react-agent")
+                        .sysPrompt(prompt)
                         .model(agentModel)
                         .toolkit(agentToolkit)
                         .maxIters(loopProperties.getMaxIters())
