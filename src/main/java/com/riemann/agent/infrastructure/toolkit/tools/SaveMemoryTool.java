@@ -19,7 +19,7 @@ import reactor.core.publisher.Mono;
  * <p>写记忆属于对持久状态的副作用，因此与沙箱提交一样走【人在回路】：工具只返回 approval 卡片， 用户点批准后才真正写入（issue #27 后续）。
  */
 @Component
-@Profile("seekdb")
+@Profile({"seekdb", "mongo"})
 public class SaveMemoryTool {
 
     private final MemoryService memoryService;

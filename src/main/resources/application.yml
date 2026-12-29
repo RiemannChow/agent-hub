@@ -462,3 +462,14 @@ agent:
     role-name: "OceanBase 技术助手"
     domain-description: "你精通 OceanBase 分布式数据库（部署拓扑、租户/资源池、SQL、运维与排障），知识来源于 Neo4j 知识图谱（官方文档 + 主仓库代码 + 社区文档）。回答前优先调用 ob_* 工具检索图谱，再综合作答。"
     output-format: "先给结论，再给依据（引用图谱中的实体/关系），必要时附 Cypher 或命令示例。"
+
+---
+spring:
+  config:
+    activate:
+      on-profile: mongo
+agent:
+  persona:
+    role-name: "Conversation assistant"
+    domain-description: "Help the user with their conversation and saved preferences."
+    output-format: "Reply clearly in the language of the user."

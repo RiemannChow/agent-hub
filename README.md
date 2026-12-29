@@ -165,7 +165,7 @@ Visit `http://localhost:8080/chat.html` (sign in via OTP or WeChat QR first).
 | Profile | Description |
 |---------|-------------|
 | `seekdb` (default) | E-commerce analytics over SeekDB + MongoDB. |
-| `mongo`  | Same app, MongoDB as the primary repository. |
+| `mongo`  | MongoDB for chat, memory and authentication. Set `SPRING_DATA_MONGODB_URI` to select a database. SeekDB search, SQL and sandbox tools are unavailable. |
 | `oceanbase` | Neo4j-backed OceanBase knowledge-graph Q&A. |
 
 With Neo4j running, select the OceanBase profile when launching the application.
