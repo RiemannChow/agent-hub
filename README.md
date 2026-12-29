@@ -160,6 +160,12 @@ mvn spring-boot:run
 
 Visit `http://localhost:8080/chat.html` (sign in via OTP or WeChat QR first).
 
+### Container startup
+
+The image runs as UID 10001. The JAR includes the 550-book demo CSV and still accepts a file at `sql/bestsellers_with_categories.csv` as an override.
+Mount writable storage at `/app/data/shares` to retain share links across replacements. The Kubernetes sample uses a per-Pod volume.
+Create `agent-hub-secret` with `AGENT_SMS_GATEWAY_URL`, `AGENT_MODEL_API_KEY`, `SPRING_DATASOURCE_URL`, `SPRING_DATA_MONGODB_URI` and `NACOS_ADDR` for your deployment. Supply database and gateway credentials as required by your services.
+
 ### Profiles
 
 | Profile | Description |

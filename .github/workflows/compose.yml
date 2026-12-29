@@ -4,6 +4,11 @@ on:
   pull_request:
     branches: [ main ]
     paths:
+      - Dockerfile
+      - .dockerignore
+      - pom.xml
+      - k8s/deployment.yaml
+      - sql/bestsellers_with_categories.csv
       - docker-compose.yml
       - plugins/seekdb-init/**
       - plugins/neo4j/**
@@ -16,11 +21,12 @@ jobs:
   bootstrap:
     name: Fresh SeekDB bootstrap
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          submodules: recursive
 
       - name: Check default and optional services
         run: |
@@ -51,4 +57,22 @@ jobs:
             sleep 5
           done
           docker compose logs --tail=60 seekdb
+          exit 1
+
+      - name: Start the non-root image without a model or host dataset
+        run: |
+          docker build -t agent-hub:smoke .
+          docker compose up -d --wait --wait-timeout 180 mongodb nacos
+          docker run -d --network host --name hub-smoke -e AGENT_MODEL_API_KEY=unused -e AGENT_MODEL_BASE_URL=http://127.0.0.1:1 agent-hub:smoke
+          for attempt in {1..60}; do
+            if curl -fsS http://127.0.0.1:8080/actuator/health/readiness >/dev/null; then
+              curl -fsS http://127.0.0.1:8080/actuator/health/liveness
+              docker exec hub-smoke sh -c 'test "$(id -u)" = 10001 && test -w /app/data/shares'
+              rows=$(docker compose exec -T seekdb mysql -h127.0.0.1 -P2881 -uroot -Nse 'SELECT COUNT(*) FROM demo_books.book_info')
+              test "$rows" = 550
+              exit 0
+            fi
+            sleep 3
+          done
+          docker logs --tail 80 hub-smoke
           exit 1

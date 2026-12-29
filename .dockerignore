@@ -4,7 +4,8 @@
 target
 doc
 plugins
-sql
+sql/*
+!sql/bestsellers_with_categories.csv
 example
 *.md
 .env

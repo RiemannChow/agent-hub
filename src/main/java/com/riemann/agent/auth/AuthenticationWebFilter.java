@@ -66,6 +66,9 @@ public class AuthenticationWebFilter implements WebFilter {
 
     private boolean isPublic(ServerWebExchange ex, String path) {
         if (ex.getRequest().getMethod() == HttpMethod.OPTIONS) return true;
+        if (ex.getRequest().getMethod() == HttpMethod.GET
+                && (path.equals("/actuator/health/readiness")
+                        || path.equals("/actuator/health/liveness"))) return true;
         if (path.startsWith("/api/auth/")) return true;
         if (path.equals("/") || path.equals("/sign_in.html") || path.equals("/share.html"))
             return true;
