@@ -9,10 +9,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 
 /**
- * 混合检索服务，对应 Python 版 hybrid_search.py 的 collection.hybrid_search(... rank={"rrf":{}})。
- *
- * <p>混合检索 = 向量近邻（KNN）+ 全文倒排（FULLTEXT）+ 标量过滤（WHERE）三路，通过 <b>RRF（Reciprocal Rank Fusion，倒数排名融合）</b>
- * 合并：
+ * 混合检索 = 向量近邻（KNN）+ 全文倒排（FULLTEXT）+ 标量过滤（WHERE）三路，通过 <b>RRF（Reciprocal Rank Fusion，倒数排名融合）</b> 合并：
  *
  * <pre>
  * score(id) = Σ 1 / (k + rank_in_list)，rank 从 0 开始；最终按融合分数降序取前 n。
@@ -25,20 +22,11 @@ import org.springframework.stereotype.Service;
  *   <li><b>精排</b>：把两支路候选按书名去重（同书多年份副本只留评分最高/年份最新一版），再 RRF 融合排序， 并标注每本书由哪些支路贡献（前端打 badge）。
  * </ul>
  *
- * <p>对应 Python 版：
- *
- * <pre>
- * collection.hybrid_search(
- *     query={"where_document": {...}, "where": {...}, "n_results": n},
- *     knn={"query_texts": [...], "where": {...}, "n_results": n},
- *     rank={"rrf": {}}, n_results=n)
- * </pre>
- *
- * 其中 knn 支路由 {@link BookRepository#vectorHits} 完成，query（全文）支路由 {@link BookRepository#fulltextHits}
- * 完成，两者在此融合。
+ * <p>Combines candidates from {@link BookRepository#vectorHits} and {@link
+ * BookRepository#fulltextHits}.
  */
 @Service
-@Profile({"seekdb", "books-demo"})
+@Profile("seekdb")
 public class HybridSearchService {
 
     /** RRF 阻尼系数 k，与常见实现（k=60）保持一致。 */
@@ -50,7 +38,7 @@ public class HybridSearchService {
         this.repository = repository;
     }
 
-    /** 纯语义（向量）检索，对应 hybrid_search.py 的 collection.query(query_texts=...)。 */
+    /** Return the nearest books by vector distance. */
     public List<Book> semanticSearch(String queryText, int n) {
         return repository.vectorSearch(queryText, n);
     }
@@ -61,7 +49,7 @@ public class HybridSearchService {
     }
 
     /**
-     * 混合检索（粗排 + 精排）。对应 hybrid_search.py 的 hybrid_search。
+     * Retrieve and rerank matching books.
      *
      * <p>三路在一次调用内融合：向量近邻 + 全文倒排 + 标量过滤。当 queryText 为空时向量支路不产生候选， 当 keyword
      * 为空时全文支路不产生候选；两者皆空则退化为纯标量过滤。

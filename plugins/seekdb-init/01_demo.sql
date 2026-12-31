@@ -9,7 +9,7 @@
 CREATE DATABASE IF NOT EXISTS demo;
 USE demo;
 
--- ============ 电商结构化数据（问数用，detail 见 seed-ecommerce.sql） ============
+-- E-commerce tables start empty. Load your own data before querying them.
 CREATE TABLE IF NOT EXISTS products (
     product_id VARCHAR(16) PRIMARY KEY,
     name       VARCHAR(64),

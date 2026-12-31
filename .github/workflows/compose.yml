@@ -70,6 +70,8 @@ jobs:
               docker exec hub-smoke sh -c 'test "$(id -u)" = 10001 && test -w /app/data/shares'
               rows=$(docker compose exec -T seekdb mysql -h127.0.0.1 -P2881 -uroot -Nse 'SELECT COUNT(*) FROM demo_books.book_info')
               test "$rows" = 550
+              conversations=$(docker compose exec -T seekdb mysql -h127.0.0.1 -P2881 -uroot -Nse 'SELECT COUNT(*) FROM demo.conversation')
+              test "$conversations" = 0
               exit 0
             fi
             sleep 3
