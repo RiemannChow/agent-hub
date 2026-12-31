@@ -13,7 +13,6 @@ import com.riemann.agent.infrastructure.a2a.A2aTaskStoreProperties;
 import com.riemann.agent.infrastructure.execution.ActiveTurnRegistry.ActiveTurn;
 import com.riemann.agent.infrastructure.inmemory.InMemoryConversationRepository;
 import com.riemann.agent.infrastructure.nacos.NacosAgentRegistry;
-import com.riemann.agent.infrastructure.seekdb.SeekDbDataSeeder;
 import com.riemann.agent.infrastructure.seekdb.books.BookDataImporter;
 import com.riemann.agent.infrastructure.state.ActiveTurnStore;
 import com.riemann.agent.infrastructure.state.ApprovalStore;
@@ -129,10 +128,8 @@ class SharedStateIT {
         registry.add("agent.probe.enabled", () -> false);
     }
 
-    // No live model, SeekDB seed or CSV import is needed to verify shared runtime state.
+    // No live model or CSV import is needed to verify shared runtime state.
     @MockBean AgentOrchestrationService orchestration;
-
-    @MockBean SeekDbDataSeeder seeder;
 
     @MockBean BookDataImporter importer;
 

@@ -103,7 +103,9 @@ docker compose up -d
 ```
 
 The default stack starts SeekDB (`:2881`), MongoDB (`:27017`) and Nacos (`:8848`).
-SeekDB runs `plugins/seekdb-init/*.sql` on a fresh volume. **Do not replay the demo SQL on an existing database.** It drops the conversation and message tables.
+SeekDB runs `plugins/seekdb-init/*.sql` on a fresh volume. **Do not replay the initialization SQL on an existing database.** It drops the conversation and message tables.
+
+A fresh installation starts with empty conversation and e-commerce tables. The application loads the book catalog separately. Existing conversations are preserved on normal application startup.
 
 | Optional service | Start with the default stack | Application setting |
 | --- | --- | --- |
@@ -335,7 +337,7 @@ agent-hub/
 │   ├── neo4j/          # Neo4j (OceanBase KG) local launcher
 │   └── oceanbase-kg/   # (sub-project) Python crawler + knowledge-graph builder
 ├── doc/                # architecture diagram (architecture.png) & design docs
-├── sql/                # seed data & SQL scripts (bestsellers_with_categories.csv, seed-ecommerce.sql)
+├── sql/                # Book catalog CSV and optional SeekDB vector index script
 ├── docker-compose.yml  # SeekDB + MongoDB + Nacos (optional Redis / Neo4j)
 └── pom.xml
 ```

@@ -11,7 +11,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /**
- * book_info 表的 JDBC 仓储，对应 Python 版 database/db_client.py + index_manager.py 的底层 SQL 操作。
+ * JDBC access to the book catalog.
  *
  * <p>所有检索均命中 demo_books.book_info：
  *
@@ -23,7 +23,7 @@ import org.springframework.stereotype.Repository;
  * 混合检索的 RRF 融合在 {@link HybridSearchService} 中完成。
  */
 @Repository
-@Profile({"seekdb", "books-demo"})
+@Profile("seekdb")
 public class BookRepository {
 
     private static final Logger log = LoggerFactory.getLogger(BookRepository.class);
@@ -167,8 +167,8 @@ public class BookRepository {
     }
 
     /**
-     * 标量 + 全文过滤检索（返回纯 Book，不含支路分数）：兼容语义检索回退路径与演示。 关键词分支已升级为 FULLTEXT 倒排索引（见 {@link
-     * #fulltextHits}），不再用 LIKE 子串扫描。
+     * 标量 + 全文过滤检索（返回纯 Book，不含支路分数）：兼容语义检索回退路径。 关键词分支已升级为 FULLTEXT 倒排索引（见 {@link #fulltextHits}），不再用
+     * LIKE 子串扫描。
      *
      * @param contains 全文关键词（$contains 语义），留空则只做标量过滤
      * @param where 标量过滤条件（嵌套 Map，含 $gte/$lte/$and 等），可为空

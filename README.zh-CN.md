@@ -96,7 +96,9 @@ SeekDB 中底层数据模型（图书元数据 + 预计算向量嵌入）：
 docker compose up -d
 ```
 
-默认启动 SeekDB（`:2881`）、MongoDB（`:27017`）和 Nacos（`:8848`）。SeekDB 在新数据卷上执行 `plugins/seekdb-init/*.sql`。**请勿在已有数据库上重复执行演示脚本，它会删除对话表和消息表。**
+默认启动 SeekDB（`:2881`）、MongoDB（`:27017`）和 Nacos（`:8848`）。SeekDB 在新数据卷上执行 `plugins/seekdb-init/*.sql`。**请勿在已有数据库上重复执行初始化脚本，它会删除对话表和消息表。**
+
+首次安装时，对话表和电商业务表为空。应用会单独导入图书数据，正常启动时保留已有对话。
 
 | 可选服务 | 与默认服务一起启动 | 应用配置 |
 | --- | --- | --- |
@@ -253,7 +255,7 @@ agent-hub/
 │   ├── neo4j/          # Neo4j（OceanBase 知识图谱）本地启动脚本
 │   └── oceanbase-kg/   # （子工程）Python 爬虫 + 知识图谱构建
 ├── doc/                # 架构图（architecture.png）与专项设计文档
-├── sql/                # 种子数据与 SQL 脚本（bestsellers_with_categories.csv、seed-ecommerce.sql）
+├── sql/                # 图书 CSV 数据和可选的 SeekDB 向量索引脚本
 ├── docker-compose.yml  # SeekDB + MongoDB + Nacos（可选 Redis / Neo4j）
 └── pom.xml
 ```
