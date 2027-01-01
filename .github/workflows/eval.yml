@@ -4,9 +4,14 @@ on:
   push:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      release:
+        description: Require a complete evaluation and verify staging before release
+        type: boolean
+        default: false
 
 concurrency:
-  group: eval-${{ github.ref }}
+  group: eval-${{ inputs.release || false }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -139,6 +144,9 @@ jobs:
           JOB_STATUS: ${{ job.status }}
         run: python3 .github/scripts/eval_preflight.py report
 
+      - name: Check every configured case passed exactly once
+        run: python .github/scripts/release_check.py golden
+
       - name: Upload evaluation report
         if: always()
         uses: actions/upload-artifact@v4
@@ -146,3 +154,26 @@ jobs:
           name: eval-report-${{ github.sha }}
           path: eval-report.json
           if-no-files-found: warn
+
+  release-check:
+    name: Verify release evidence
+    needs: [preflight, golden-set]
+    if: always() && inputs.release
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Reject a skipped or failed evaluation
+        if: needs.preflight.result != 'success' || needs.golden-set.result != 'success'
+        run: exit 1
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check staging chat, follow-up and history
+        env:
+          STAGING_ORIGIN: ${{ vars.STAGING_ORIGIN }}
+          STAGING_CHAT_TOKEN: ${{ secrets.STAGING_CHAT_TOKEN }}
+          STAGING_QUESTION: ${{ vars.STAGING_QUESTION }}
+          STAGING_EXPECTED: ${{ vars.STAGING_EXPECTED }}
+          STAGING_FOLLOW_UP: ${{ vars.STAGING_FOLLOW_UP }}
+          STAGING_FOLLOW_UP_EXPECTED: ${{ vars.STAGING_FOLLOW_UP_EXPECTED }}
+        run: python3 .github/scripts/release_check.py staging

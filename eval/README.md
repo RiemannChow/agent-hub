@@ -103,3 +103,21 @@ uploads it as an artifact so trends can be compared across runs.
 This is the P0 layer (L2 trajectory evaluation) tracked in issue #27. LLM-as-judge,
 online Langfuse feedback and Testcontainers integration tests are intentionally
 out of scope here.
+
+## Release acceptance
+
+Before promotion, deploy the candidate commit to staging and confirm its image
+digest. Dispatch **Evaluation** on that commit with **release** selected. Only a
+successful **Verify release evidence** job qualifies. An ordinary push, a skipped
+gateway probe, a cancelled run or a partial dataset cannot authorize promotion.
+This workflow does not deploy or change registry publication.
+
+Set the repository variable `STAGING_ORIGIN` to the staging HTTPS origin and use
+`STAGING_QUESTION`, `STAGING_EXPECTED`, `STAGING_FOLLOW_UP` and
+`STAGING_FOLLOW_UP_EXPECTED` for two approved read-only prompts and distinctive
+literal answer fragments. Avoid greetings and private data. Use a short-lived
+`STAGING_CHAT_TOKEN` secret from a dedicated staging account after verifying
+actual SMS delivery, resend, expiry, login and logout. Remove it after the run.
+The smoke test creates a real conversation and consumes model tokens. Check
+first-token latency, cancellation and provider failure separately. Demo SMS is
+only used by the isolated golden-set job.
