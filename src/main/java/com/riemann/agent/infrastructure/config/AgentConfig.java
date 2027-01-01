@@ -47,6 +47,7 @@ public class AgentConfig {
     @Bean
     @Profile("seekdb")
     public Toolkit agentToolkit(
+            com.riemann.agent.auth.PilotAccess pilot,
             SeekHybridSearchTool seekHybridSearchTool,
             SeekForkSandboxTool seekForkSandboxTool,
             SeekSandboxWriteTool seekSandboxWriteTool,
@@ -72,13 +73,15 @@ public class AgentConfig {
                                 .executionConfig(toolExecutionConfig)
                                 .build());
         // 把带有 @Tool 方法的 POJO 逐个注册进 AgentScope 的 Toolkit
-        toolkit.registerTool(seekHybridSearchTool);
-        toolkit.registerTool(seekForkSandboxTool);
-        toolkit.registerTool(seekSandboxWriteTool);
-        toolkit.registerTool(seekSqlQueryTool);
+        if (!pilot.enabled()) {
+            toolkit.registerTool(seekHybridSearchTool);
+            toolkit.registerTool(seekForkSandboxTool);
+            toolkit.registerTool(seekSandboxWriteTool);
+            toolkit.registerTool(seekSqlQueryTool);
+            toolkit.registerTool(saveMemoryTool);
+        }
         toolkit.registerTool(seekBookSearchTool);
         toolkit.registerTool(seekBookCountByYearTool);
-        toolkit.registerTool(saveMemoryTool);
         // 统一包一层执行前门禁：取回框架为每个 @Tool 方法生成的 AgentTool，
         // 换成 ConstrainedAgentTool。这样连「一个类多个工具方法」也自动覆盖。
         constrainAll(toolkit, constrainGate, constrainAudit, limenDecisionSource);

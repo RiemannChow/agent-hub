@@ -383,3 +383,19 @@ still require their own idempotency guarantees.
 
 Use the [release runbook](k8s/README.md) and the Docker workflow's
 `deployment-<commit>` artifact. The checked-in deployment is a template.
+
+### Invitation-only catalog pilot
+
+The pilot is off by default. In a dedicated installation set
+`AGENT_PILOT_ENABLED=true` and supply `AGENT_PILOT_PHONES` privately as a
+comma-separated list of invited 11-digit mobile numbers. Restart with the
+updated list when membership changes. Use only the seekdb profile,
+`AGENT_AUTH_SMS_MODE=http` with a working gateway, `AGENT_WECHAT_DEMO_CONFIRM=false`
+and `AGENT_A2A_CLIENT_ENABLED=false`. Other combinations fail startup.
+
+Start with an approved shared catalog. The pilot exposes catalog search and
+year counts, excludes general SQL, sandbox, explicit memory tools and peers,
+and suppresses sharing. Login, chat history, usage and automatic memory can
+still write application state. Set positive service, per-user and per-turn
+limits and verify them on staging. Do not load private customer datasets
+into a shared pilot. Use a separate installation per private customer.
