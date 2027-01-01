@@ -361,3 +361,20 @@ warnings at 80% and exhaustion. Accounting uses reported model usage.
 New turns stop after exhaustion, but in-flight calls can exceed the threshold.
 Use a provider spending limit for a hard monetary cap. Local counters reset
 on restart. Use persistent Redis with consistent time zones across replicas.
+
+### Retrying chat requests
+
+Supply an optional `clientMessageId` (1–128 ASCII letters, digits or `_.:-`) to
+`POST /api/agent/chat`. Generate a fresh ID for each intended turn and reuse it
+only to retry that turn, even if the first response never supplied a conversation
+ID. The authenticated user and ID identify one attempt across conversations.
+Duplicate requests return HTTP 409 with the original conversation in `Location`.
+Read that history or wait for the in-flight turn. A conflict does not imply
+success. Claims survive failed or cancelled attempts. Reconcile uncertain tool
+outcomes before sending a new ID.
+
+The server stores the claim key, conversation ID and creation time in MongoDB
+`chat_turn_claims`. Retain claims throughout the replay window, include them in
+restore and account deletion procedures, and plan archival before high volume.
+The service does not expire claims automatically. Downstream writes and billing
+still require their own idempotency guarantees.

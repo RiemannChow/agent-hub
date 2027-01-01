@@ -72,4 +72,25 @@ class ConversationCommitTest {
                 .verifyErrorMessage("state failed");
         verifyNoInteractions(extractor);
     }
+
+    @Test
+    void retriesCannotStartAnotherTurnOrCrossUserScopes() {
+        chat();
+        append.tryEmitEmpty();
+        state.tryEmitEmpty();
+        var service =
+                new ConversationAppService(
+                        repo,
+                        agent,
+                        extractor,
+                        null,
+                        new AgentQuotaService(
+                                new com.riemann.agent.application.quota.AgentQuotaProperties()));
+        var attributes = java.util.Map.<String, Object>of("clientMessageId", "send-1");
+        var first = service.chat("alice", "question", id, attributes);
+        StepVerifier.create(first).expectNext(token, done).verifyComplete();
+        StepVerifier.create(first).verifyErrorMessage("Turn already submitted");
+        StepVerifier.create(service.reserveTurn("bob", "send-1", id)).verifyComplete();
+        verify(agent, org.mockito.Mockito.times(1)).converse(any(), anyString(), anyMap());
+    }
 }

@@ -543,6 +543,7 @@ const shareBtn = $('shareBtn');
 
 const USER_ID = 'web-user';
 let conversationId = '';
+let retryDraft = null;
 let activeTurn = null;
 let historyRequest = null;
 const stopping = new Map();
@@ -976,8 +977,14 @@ async function send() {
     let agentBubble = null, thinkWrap = null, hadToken = false, lastTool = null, assistantIdx = -1;
     $('turnUsage').textContent = ''; $('turnUsage').classList.remove('limit-reached');
 
+    const sameDraft = retryDraft && retryDraft.text === text && retryDraft.id === conversationId
+        && retryDraft.files.length === outgoingAttachments.length
+        && outgoingAttachments.every((file, i) => file === retryDraft.files[i]);
+    const clientMessageId = sameDraft ? retryDraft.key : globalThis.crypto?.randomUUID?.()
+        || Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+    retryDraft = null;
     const payload = JSON.stringify({
-        userId: USER_ID, message: text, conversationId: conversationId,
+        userId: USER_ID, message: text, conversationId, clientMessageId,
         attachments: outgoingAttachments
     });
     try {
@@ -989,6 +996,16 @@ async function send() {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload
         });
         if (activeTurn !== turn) return;
+        if (resp.status === 409) {
+            prompt.remove();
+            currentMessages.pop();
+            const path = resp.headers.get('Location');
+            const prefix = '/api/agent/conversations/';
+            resetTurn();
+            if (path?.startsWith(prefix)) await openConversation(decodeURIComponent(path.slice(prefix.length)));
+            else loadHistory();
+            return;
+        }
         if (resp.status === 413) throw new Error('附件过大，请缩小后重试 (HTTP 413)');
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
         const reader = resp.body.getReader();
@@ -1078,7 +1095,10 @@ async function send() {
         if (!accepted) {
             prompt.remove();
             currentMessages.pop();
-            if (!inputEl.value) inputEl.value = draft;
+            if (!inputEl.value) {
+                inputEl.value = draft;
+                retryDraft = { id: conversationId, key: clientMessageId, text, files: outgoingAttachments.slice() };
+            }
             pendingAttachments = outgoingAttachments.concat(pendingAttachments);
             renderAttachments();
         }
@@ -1117,6 +1137,7 @@ function stopGeneration() {
 }
 
 function leaveConversation() {
+    retryDraft = null;
     stopGeneration();
     if (historyRequest) historyRequest.abort();
     historyRequest = null;
