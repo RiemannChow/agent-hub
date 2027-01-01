@@ -12,7 +12,7 @@
 - **双记忆机制**：短期记忆（会话内历史）+ 长期记忆（异步 `MemoryExtractor` 抽取稳定事实，跨会话持久化并语义召回注入上下文）。
 - **可切换行业人格**：仅替换 `AgentPersona` 即可服务不同领域（电商问数 / OceanBase 知识图谱问答）。
 - **多 profile 配置**：`seekdb`（默认）、`mongo`、`oceanbase`。
-- **认证**：手机号+验证码、微信扫码登录；会话存于 MongoDB，由 WebFilter 统一拦截。
+- **认证**：手机号+验证码登录；会话存于 MongoDB，由 WebFilter 统一拦截。
 
 ## 整体架构
 
@@ -139,7 +139,7 @@ mvn spring-boot:run
 
 ### 5. 打开界面
 
-访问 `http://localhost:8080/chat.html`（先用验证码或微信扫码登录）。
+访问 `http://localhost:8080/chat.html`（先用验证码登录）。
 
 ### Profile 切换
 
