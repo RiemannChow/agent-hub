@@ -50,6 +50,7 @@ jobs:
             type=raw,value=latest,enable={{is_default_branch}}
 
       - name: Build and push
+        id: build
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -58,6 +59,27 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Validate deployment rendering
+        run: python3 .github/scripts/test_release_manifest.py
+
+      - name: Pin the published image and record its source
+        if: github.event_name != 'pull_request'
+        env:
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir release
+          python3 .github/scripts/release_manifest.py > release/deployment.yaml
+          cp k8s/service.yaml release/
+          printf '%s %s\n' "$GITHUB_SHA" "$IMAGE_DIGEST" > release/revision.txt
+
+      - name: Upload the immutable deployment bundle
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: deployment-${{ github.sha }}
+          path: release/
+          if-no-files-found: error
 
   vulnerability-scan:
     name: Source and dependency scan
