@@ -1160,19 +1160,32 @@ function timeAgo(ms) {
     return new Date(ms).toLocaleDateString();
 }
 let allHistory = [];
-async function loadHistory() {
+let historyVersion = 0, historyMore = false, searchTimer;
+async function loadHistory(append = false) {
+    const version = ++historyVersion;
+    const query = $('searchInput').value.trim();
+    const params = new URLSearchParams({limit: '40', q: query});
+    const last = append && allHistory.at(-1);
+    if (last) {
+        params.set('before', last.updatedAt);
+        params.set('beforeId', last.conversationId);
+    }
     try {
-        const resp = await authFetch('/api/agent/conversations?userId=' + encodeURIComponent(USER_ID));
-        allHistory = await resp.json();
-        renderHistory($('searchInput').value);
-    } catch (e) { historyEl.innerHTML = '<div class="hist-empty">无法加载历史</div>'; }
+        const resp = await authFetch('/api/agent/conversations?' + params);
+        if (!resp.ok) throw new Error('History unavailable');
+        const page = await resp.json();
+        if (version !== historyVersion) return;
+        allHistory = append ? allHistory.concat(page) : page;
+        historyMore = page.length === 40;
+        renderHistory();
+    } catch (e) {
+        if (version === historyVersion) historyEl.innerHTML = '<div class="hist-empty">无法加载历史</div>';
+    }
 }
-function renderHistory(filter) {
+function renderHistory() {
     historyEl.innerHTML = '';
-    const f = (filter || '').trim().toLowerCase();
-    const list = allHistory
-        .filter(h => !f || (h.title || '').toLowerCase().includes(f))
-        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));   // 最新会话置顶
+    const f = $('searchInput').value.trim();
+    const list = allHistory;
     if (!list.length) {
         historyEl.innerHTML = '<div class="hist-empty">' + (f ? '无匹配对话' : '暂无历史对话') + '</div>';
         return;
@@ -1185,6 +1198,13 @@ function renderHistory(filter) {
         div.onclick = () => openConversation(item.conversationId);
         historyEl.appendChild(div);
     });
+    if (historyMore) {
+        const more = document.createElement('button');
+        more.className = 'hist-item';
+        more.textContent = '加载更多';
+        more.onclick = () => { more.disabled = true; loadHistory(true); };
+        historyEl.appendChild(more);
+    }
 }
 async function openConversation(id) {
     leaveConversation();
@@ -1236,7 +1256,11 @@ function newConversation() {
 // ===== 侧边栏收起 / 展开 =====
 $('toggleSidebar').addEventListener('click', () => $('app').classList.add('collapsed'));
 $('reopen').addEventListener('click', () => $('app').classList.remove('collapsed'));
-$('searchInput').addEventListener('input', e => renderHistory(e.target.value));
+$('searchInput').addEventListener('input', () => {
+    historyVersion++;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => loadHistory(), 250);
+});
 
 // ===== 分享 / 导出 =====
 function uiToMarkdown(ui) {

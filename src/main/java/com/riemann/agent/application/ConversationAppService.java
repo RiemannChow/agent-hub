@@ -297,7 +297,17 @@ public class ConversationAppService {
 
     /** 列出某用户的所有会话概要（用于左侧历史栏）。 */
     public Flux<ConversationSummary> listConversations(String userId) {
-        return repository.findByUserId(userId).map(this::summarize);
+        return listConversations(userId, 0, null, null, "");
+    }
+
+    public Flux<ConversationSummary> listConversations(
+            String userId, int limit, Long before, String beforeId, String query) {
+        return repository
+                .history(userId, limit, before, beforeId, query)
+                .map(
+                        row ->
+                                new ConversationSummary(
+                                        row.conversationId(), row.title(), row.updatedAt()));
     }
 
     /** 获取某个会话的完整消息（点击历史项后回填聊天区）；仅供已认证且归属匹配的用户。 */
@@ -339,18 +349,6 @@ public class ConversationAppService {
                                             .toList();
                             return new ConversationDetail(conv.id().value(), messages);
                         });
-    }
-
-    private ConversationSummary summarize(Conversation conv) {
-        String title =
-                conv.messages().stream()
-                        .filter(m -> m instanceof Message.UserMessage)
-                        .map(m -> ((Message.UserMessage) m).content())
-                        .findFirst()
-                        .orElse("(空会话)");
-        String preview = title.length() > 28 ? title.substring(0, 28) + "…" : title;
-        return new ConversationSummary(
-                conv.id().value(), preview, conv.lastUpdated().toEpochMilli());
     }
 
     /** 会话概要 DTO（侧边栏）。 */

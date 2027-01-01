@@ -320,10 +320,20 @@ public class AgentChatController {
     /** 列出某用户的历史会话（侧边栏）。 */
     @GetMapping(value = "/conversations")
     public Flux<ConversationAppService.ConversationSummary> listConversations(
-            ServerWebExchange exchange) {
-        return appService
-                .listConversations(AuthenticatedUser.require(exchange))
-                .onErrorResume(e -> Flux.empty()); // DB 不可用时返回空列表，侧边栏显示“无历史”
+            ServerWebExchange exchange,
+            @RequestParam(defaultValue = "0") int limit,
+            @RequestParam(required = false) Long before,
+            @RequestParam(required = false) String beforeId,
+            @RequestParam(defaultValue = "") String q) {
+        if (limit < 0
+                || limit > 100
+                || (before == null) != (beforeId == null)
+                || (beforeId != null && beforeId.isBlank())
+                || q.length() > 255) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid history page");
+        }
+        return appService.listConversations(
+                AuthenticatedUser.require(exchange), limit, before, beforeId, q.trim());
     }
 
     /** 获取某会话的完整消息（点击历史项回填）。 */
