@@ -121,6 +121,33 @@ public class AgentChatController {
                         ? new ConversationId(request.conversationId())
                         : new ConversationId(UUID.randomUUID().toString());
 
+        String key = request.clientMessageId();
+        if (key == null || key.isBlank()) return startTurn(userId, request, id);
+        if (!key.matches("[A-Za-z0-9_.:-]{1,128}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid clientMessageId");
+        }
+        return appService
+                .reserveTurn(userId, key, id)
+                .defaultIfEmpty("")
+                .flatMapMany(
+                        original -> {
+                            if (original.isEmpty()) return startTurn(userId, request, id);
+                            exchange.getResponse().setStatusCode(HttpStatus.CONFLICT);
+                            exchange.getResponse()
+                                    .getHeaders()
+                                    .setLocation(
+                                            org.springframework.web.util.UriComponentsBuilder
+                                                    .fromPath("/api/agent/conversations")
+                                                    .pathSegment(original)
+                                                    .build()
+                                                    .encode()
+                                                    .toUri());
+                            return Flux.empty();
+                        });
+    }
+
+    private Flux<ServerSentEvent<AgentEvent>> startTurn(
+            String userId, ChatRequest request, ConversationId id) {
         // POST 与 GET 订阅者共享同一个多播 Sink
         Sinks.Many<AgentEvent> sink = eventBus.register(id);
         Flux<AgentEvent> events = resolveEvents(userId, request, id);
@@ -336,5 +363,14 @@ public class AgentChatController {
             String userId,
             String message,
             String conversationId,
-            java.util.List<ChatAttachment> attachments) {}
+            java.util.List<ChatAttachment> attachments,
+            String clientMessageId) {
+        public ChatRequest(
+                String userId,
+                String message,
+                String conversationId,
+                java.util.List<ChatAttachment> attachments) {
+            this(userId, message, conversationId, attachments, null);
+        }
+    }
 }

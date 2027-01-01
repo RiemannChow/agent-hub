@@ -12,8 +12,10 @@ import com.riemann.agent.domain.ConversationRepository;
 import com.riemann.agent.domain.Message;
 import com.riemann.agent.infrastructure.state.CommandBus;
 import com.riemann.agent.infrastructure.state.IdempotencyGuard;
+import com.riemann.agent.infrastructure.state.InMemoryIdempotencyGuard;
 import com.riemann.agent.infrastructure.state.OutboxEvent;
 import com.riemann.agent.infrastructure.state.OutboxStore;
+import com.riemann.agent.infrastructure.state.TurnClaims;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -43,6 +45,24 @@ public class ConversationAppService {
     private final CommandBus commandBus;
     private final IdempotencyGuard idempotencyGuard;
     private final OutboxStore outboxStore;
+    private TurnClaims turnClaims;
+
+    @Autowired
+    void useTurnClaims(TurnClaims claims) {
+        turnClaims = claims;
+    }
+
+    /** Claim before registering a stream, creating a conversation or starting any tools. */
+    public Mono<String> reserveTurn(String userId, String requestId, ConversationId conversation) {
+        String key = userId.length() + ":" + userId + ":" + requestId;
+        return Mono.defer(
+                () -> {
+                    if (turnClaims != null) return turnClaims.reserve(key, conversation.value());
+                    return idempotencyGuard.tryAcquire(key)
+                            ? Mono.empty()
+                            : Mono.just(conversation.value());
+                });
+    }
 
     public ConversationAppService(
             ConversationRepository repository,
@@ -97,7 +117,10 @@ public class ConversationAppService {
         this.memoryService = memoryService;
         this.quota = quota;
         this.commandBus = commandBus;
-        this.idempotencyGuard = idempotencyGuard;
+        this.idempotencyGuard =
+                idempotencyGuard == null
+                        ? new InMemoryIdempotencyGuard(Duration.ofMinutes(10))
+                        : idempotencyGuard;
         this.outboxStore = outboxStore;
     }
 
@@ -124,7 +147,13 @@ public class ConversationAppService {
             ConversationId conversationId,
             Map<String, Object> attributes) {
         Map<String, Object> attrs = (attributes == null) ? Map.of() : attributes;
-        return quota.withQuota(userId, () -> doChat(userId, userInput, conversationId, attrs));
+        Flux<AgentEvent> work =
+                quota.withQuota(userId, () -> doChat(userId, userInput, conversationId, attrs));
+        if (!(attrs.get("clientMessageId") instanceof String key) || key.isBlank()) return work;
+        return reserveTurn(userId, key, conversationId)
+                .flatMap(
+                        original -> Mono.error(new IllegalStateException("Turn already submitted")))
+                .thenMany(work);
     }
 
     private Flux<AgentEvent> doChat(
@@ -147,27 +176,12 @@ public class ConversationAppService {
                     Message.UserMessage userMsg =
                             new Message.UserMessage(conv.id().value(), userInput, Instant.now());
                     Conversation withUser = conv.addMessage(userMsg);
-                    String clientMessageId =
-                            attributes.get("clientMessageId") instanceof String value
-                                            && !value.isBlank()
-                                    ? value
-                                    : null;
-                    String idempotencyKey =
-                            clientMessageId == null
-                                    ? null
-                                    : conv.id().value() + ":" + clientMessageId;
-                    boolean shouldPersistUser =
-                            idempotencyKey == null
-                                    || idempotencyGuard == null
-                                    || idempotencyGuard.tryAcquire(idempotencyKey);
                     Mono<Void> persistUser =
-                            shouldPersistUser
-                                    ? repository
-                                            .save(withUser)
-                                            .then(
-                                                    repository.appendMessages(
-                                                            withUser.id(), List.of(userMsg)))
-                                    : Mono.empty();
+                            repository
+                                    .save(withUser)
+                                    .then(
+                                            repository.appendMessages(
+                                                    withUser.id(), List.of(userMsg)));
 
                     // 2) 驱动编排（注入完整历史），并捕获本轮产生的工具/助手消息用于持久化
                     List<Message> captured = new ArrayList<>();

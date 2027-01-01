@@ -22,7 +22,7 @@ function chat(authFetch) {
     const noop = () => {};
     const element = () => ({appendChild: noop, remove: noop, style: {}, classList: {add: noop, remove: noop}});
     const context = {
-        authFetch, AbortController, AbortSignal, TextDecoder, document: {createElement: element},
+        crypto: require('node:crypto').webcrypto, authFetch, AbortController, AbortSignal, TextDecoder, document: {createElement: element},
         $: element, inputEl: {...element(), value: 'draft'}, sendBtn: element(), stopBtn: element(),
         messagesEl: element(), shareBtn: element(), pendingAttachments: [],
         scrollToBottom: noop, renderAttachments: noop, setConvTitle: noop, enableShare: noop,
@@ -101,4 +101,19 @@ test('HTTP 413 preserves the draft and attachment for a retry', async () => {
     assert.equal(c.pendingAttachments.length, 1);
     assert.equal(c.state().currentMessages.length, 0);
     assert.equal(c.sendBtn.disabled, false);
+});
+
+test('retries of the restored draft preserve the logical turn ID', async () => {
+    const ids = [];
+    const c = chat(async (_, init) => {
+        ids.push(JSON.parse(init.body).clientMessageId);
+        throw new Error('disconnected');
+    });
+    await c.send();
+    await c.send();
+    c.inputEl.value = 'changed';
+    await c.send();
+    assert.ok(ids[0]);
+    assert.equal(ids[0], ids[1]);
+    assert.notEqual(ids[1], ids[2]);
 });
