@@ -332,6 +332,7 @@ agent-hub/
 │   ├── domain/         # model + ports: Conversation, Message, AgentEvent, AgentPersona, *Repository
 │   └── infrastructure/ # adapters: AgentToolkit (@Tool), SeekDb repos, HybridSearch, LocalEmbedder, config
 ├── src/main/resources/ # application.yml, static/chat.html (A2UI renderer)
+├── example/            # Standalone examples, outside the application build
 ├── plugins/            # pluggable components
 │   ├── seekdb-init/    # SeekDB init SQL (docker-mounted to /init)
 │   ├── neo4j/          # Neo4j (OceanBase KG) local launcher
