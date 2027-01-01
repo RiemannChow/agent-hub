@@ -568,7 +568,9 @@ async function logout() {
 }
 async function loadUser() {
     try {
-        const u = await (await authFetch('/api/auth/me')).json();
+        const response = await authFetch('/api/auth/me');
+        if (response.headers.get('X-Agent-Pilot') === 'true') shareBtn.hidden = true;
+        const u = await response.json();
         const name = u.nickname || u.phone || '用户';
         const el = $('uname'); if (el) el.textContent = name;
         const av = document.querySelector('.avatar'); if (av) av.textContent = (name[0] || 'U').toUpperCase();

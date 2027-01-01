@@ -15,7 +15,10 @@ public class AuthController {
     private final AuthService auth;
     private final AuthProperties properties;
 
-    public AuthController(AuthService auth, AuthProperties properties) {
+    private final PilotAccess pilot;
+
+    public AuthController(AuthService auth, AuthProperties properties, PilotAccess pilot) {
+        this.pilot = pilot;
         this.auth = auth;
         this.properties = properties;
     }
@@ -32,6 +35,7 @@ public class AuthController {
     /** 发送验证码：仅 demo 模式在响应中回传 code，生产模式由短信网关下发。 */
     @PostMapping("/sms/send")
     public Mono<SmsSendResp> send(@RequestBody SmsSendReq req) {
+        pilot.require(req.phone());
         boolean demo = "demo".equalsIgnoreCase(demoMode());
         return auth.sendSmsCode(req.phone()).map(code -> new SmsSendResp(demo ? code : null, demo));
     }
@@ -39,6 +43,7 @@ public class AuthController {
     /** 手机号 + 验证码登录。 */
     @PostMapping("/sms/verify")
     public Mono<AuthService.AuthResult> verify(@RequestBody SmsVerifyReq req) {
+        pilot.require(req.phone());
         return auth.loginByPhone(req.phone(), req.code());
     }
 
