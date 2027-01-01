@@ -250,6 +250,7 @@ agent-hub/
 │   ├── domain/         # 模型与端口：Conversation、Message、AgentEvent、AgentPersona、*Repository
 │   └── infrastructure/ # 适配器：AgentToolkit（@Tool）、SeekDb 仓储、HybridSearch、LocalEmbedder、config
 ├── src/main/resources/ # application.yml、static/chat.html（A2UI 渲染器）
+├── example/            # 独立示例目录，不参与主应用构建
 ├── plugins/            # 可插拔组件
 │   ├── seekdb-init/    # SeekDB 初始化 SQL（docker 挂载到 /init）
 │   ├── neo4j/          # Neo4j（OceanBase 知识图谱）本地启动脚本

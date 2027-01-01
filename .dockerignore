@@ -3,6 +3,7 @@
 .idea
 target
 doc
+example/
 plugins
 sql/*
 !sql/bestsellers_with_categories.csv

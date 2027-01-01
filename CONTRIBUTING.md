@@ -2,6 +2,10 @@
 
 本仓库所有改动通过 Pull Request 合入 `main`。规范的目的是让「为什么改、改了什么、怎么验证、有什么遗留」在 PR 上可追溯，而不是靠口头或 commit 注释记忆。
 
+## Standalone examples
+
+Keep example code, sample data and example-only dependencies in [`example/<name>/`](example/README.md). The core application must build and run without them. Use `src/test/` for automated tests and their fixtures.
+
 ## 1. Issue
 
 - 标题：`[模块] 现象 / 风险`，例如 `[沙箱] COW 沙箱隔离可绕过`。
