@@ -413,3 +413,13 @@ On an existing installation, back up and rehearse the optional
 the first line for old previews and caps concatenated prompts at the TEXT limit.
 New writes keep the most recent text. Include the derived fields in deletion
 and retention procedures.
+
+### SeekDB memory migration
+
+`MemorySchemaV1` checks database metadata once at repository startup. It creates
+a missing memory table or adds missing embedding and content hash columns and
+the per-user unique key. Run the upgrade once on a restored copy, then with a
+single instance before scaling. Review duplicate key conflicts before retrying.
+For restricted runtime roles, apply the listed statements with a migration role
+first. A reachable database and readable schema metadata are required at startup.
+Reads and writes no longer perform schema changes.
