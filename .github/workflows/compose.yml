@@ -8,6 +8,7 @@ on:
       - .dockerignore
       - pom.xml
       - k8s/deployment.yaml
+      - src/main/java/com/riemann/agent/infrastructure/seekdb/MemorySchema*.java
       - sql/bestsellers_with_categories.csv
       - docker-compose.yml
       - plugins/seekdb-init/**
@@ -73,6 +74,7 @@ jobs:
               test "$rows" = 550
               conversations=$(docker compose exec -T seekdb mysql -h127.0.0.1 -P2881 -uroot -Nse 'SELECT COUNT(*) FROM demo.conversation')
               test "$conversations" = 0
+              docker compose exec -T seekdb mysql -h127.0.0.1 -P2881 -uroot -e 'SELECT embedding, content_hash FROM demo.memory LIMIT 0'
               exit 0
             fi
             sleep 3
