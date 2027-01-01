@@ -399,3 +399,17 @@ and suppresses sharing. Login, chat history, usage and automatic memory can
 still write application state. Set positive service, per-user and per-turn
 limits and verify them on staging. Do not load private customer datasets
 into a shared pilot. Use a separate installation per private customer.
+
+### Conversation history
+
+The sidebar pages by `updatedAt` and `conversationId` in descending order.
+Clients can pass `limit` (1–100) and a literal title filter `q` to
+`GET /api/agent/conversations`. Send the last row's epoch milliseconds as
+`before` and ID as `beforeId` together for the next page. Omitting the limit
+keeps the original all-rows response. SeekDB projects summaries in one query
+and indexes up to 65,535 UTF-8 bytes of user prompts for hybrid search.
+On an existing installation, back up and rehearse the optional
+[history backfill](doc/migrations/001-history.sql) before upgrading. It uses
+the first line for old previews and caps concatenated prompts at the TEXT limit.
+New writes keep the most recent text. Include the derived fields in deletion
+and retention procedures.

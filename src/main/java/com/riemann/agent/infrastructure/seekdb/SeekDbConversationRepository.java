@@ -4,6 +4,7 @@ import com.riemann.agent.domain.*;
 import com.riemann.agent.domain.AgentState;
 import com.riemann.agent.domain.Conversation;
 import com.riemann.agent.domain.ConversationId;
+import com.riemann.agent.domain.ConversationPreview;
 import com.riemann.agent.domain.ConversationRepository;
 import com.riemann.agent.domain.Message;
 import com.riemann.agent.domain.ScoredConversation;
@@ -72,13 +73,14 @@ public class SeekDbConversationRepository implements ConversationRepository {
                         () ->
                                 jdbc.update(
                                         """
-                            INSERT INTO conversation (conversation_id, user_id, title, agent_state, updated_at, embedding)
-                            VALUES (?, ?, ?, ?, ?, ?)
-                            ON DUPLICATE KEY UPDATE agent_state = VALUES(agent_state), updated_at = VALUES(updated_at), embedding = VALUES(embedding)
+                            INSERT INTO conversation (conversation_id, user_id, title, content, agent_state, updated_at, embedding)
+                            VALUES (?, ?, ?, ?, ?, ?, ?)
+                            ON DUPLICATE KEY UPDATE title = VALUES(title), content = VALUES(content), agent_state = VALUES(agent_state), updated_at = VALUES(updated_at), embedding = VALUES(embedding)
                             """,
                                         conversation.id().value(),
                                         conversation.userId(),
-                                        "untitled",
+                                        ConversationPreview.from(conversation).title(),
+                                        ConversationPreview.searchableText(content),
                                         conversation.agentState().status(),
                                         Timestamp.from(Instant.now()),
                                         embedding))
@@ -164,6 +166,43 @@ public class SeekDbConversationRepository implements ConversationRepository {
                         })
                 .subscribeOn(Schedulers.boundedElastic())
                 .filter(Objects::nonNull);
+    }
+
+    @Override
+    public Flux<ConversationPreview> history(
+            String userId, int limit, Long before, String beforeId, String query) {
+        StringBuilder sql =
+                new StringBuilder(
+                        "SELECT conversation_id, title, updated_at FROM conversation WHERE user_id = ?");
+        List<Object> args = new ArrayList<>();
+        args.add(userId);
+        if (before != null) {
+            sql.append(" AND (updated_at < ? OR (updated_at = ? AND conversation_id < ?))");
+            args.add(new Timestamp(before));
+            args.add(new Timestamp(before));
+            args.add(beforeId);
+        }
+        if (!query.isEmpty()) {
+            sql.append(" AND LOCATE(LOWER(?), LOWER(title)) > 0");
+            args.add(query);
+        }
+        sql.append(" ORDER BY updated_at DESC, conversation_id DESC");
+        if (limit > 0) {
+            sql.append(" LIMIT ?");
+            args.add(limit);
+        }
+        return Mono.fromCallable(
+                        () ->
+                                jdbc.query(
+                                        sql.toString(),
+                                        (rs, i) ->
+                                                new ConversationPreview(
+                                                        rs.getString("conversation_id"),
+                                                        rs.getString("title"),
+                                                        rs.getTimestamp("updated_at").getTime()),
+                                        args.toArray()))
+                .subscribeOn(Schedulers.boundedElastic())
+                .flatMapMany(Flux::fromIterable);
     }
 
     @Override

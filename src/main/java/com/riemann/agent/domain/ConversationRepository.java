@@ -40,6 +40,29 @@ public interface ConversationRepository {
 
     Flux<Conversation> findByUserId(String userId);
 
+    default Flux<ConversationPreview> history(
+            String userId, int limit, Long before, String beforeId, String query) {
+        java.util.Comparator<ConversationPreview> order =
+                java.util.Comparator.comparingLong(ConversationPreview::updatedAt)
+                        .thenComparing(ConversationPreview::conversationId)
+                        .reversed();
+        return findByUserId(userId)
+                .map(ConversationPreview::from)
+                .filter(
+                        row ->
+                                before == null
+                                        || row.updatedAt() < before
+                                        || (row.updatedAt() == before
+                                                && row.conversationId().compareTo(beforeId) < 0))
+                .filter(
+                        row ->
+                                row.title()
+                                        .toLowerCase(java.util.Locale.ROOT)
+                                        .contains(query.toLowerCase(java.util.Locale.ROOT)))
+                .sort(order)
+                .take(limit == 0 ? Long.MAX_VALUE : limit);
+    }
+
     Mono<Void> updateAgentState(ConversationId id, AgentState state);
 
     /** Commit a turn before telling clients its history is available. */
