@@ -201,6 +201,8 @@ agent:
   # 每日 token：当日累计用量超限后直接拒绝新请求（自然日 0 点重置）。
   # 注意：计数在进程内，多实例部署需换成 Redis 计数器（接口不变）。
   quota:
+    service-daily-tokens: ${AGENT_QUOTA_SERVICE_DAILY_TOKENS:0}
+    service-concurrency: ${AGENT_QUOTA_SERVICE_CONCURRENCY:0}
     enabled: ${AGENT_QUOTA_ENABLED:true}
     max-concurrent-turns-per-user: ${AGENT_QUOTA_MAX_CONCURRENT:2}
     daily-token-limit: ${AGENT_QUOTA_DAILY_TOKENS:500000}

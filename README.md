@@ -350,3 +350,14 @@ agent-hub/
 ## License
 
 [Apache License 2.0](LICENSE).
+
+### Service usage limits
+
+Set `AGENT_QUOTA_SERVICE_DAILY_TOKENS` and `AGENT_QUOTA_SERVICE_CONCURRENCY`
+to positive integers to limit aggregate usage alongside per-user quotas.
+Both default to zero (disabled). Keep quotas enabled. Configure
+`AGENT_QUOTA_MAX_TOKENS_PER_TURN` separately. Alert on the service budget
+warnings at 80% and exhaustion. Accounting uses reported model usage.
+New turns stop after exhaustion, but in-flight calls can exceed the threshold.
+Use a provider spending limit for a hard monetary cap. Local counters reset
+on restart. Use persistent Redis with consistent time zones across replicas.
