@@ -12,7 +12,7 @@
 - **Dual memory**: short-term (in-session history) + long-term (an async `MemoryExtractor` distills stable facts, stored and semantically recalled across sessions).
 - **Pluggable industry persona**: switch domains (e-commerce analytics / OceanBase knowledge graph) by swapping the `AgentPersona` only.
 - **Multi-profile Spring config**: `seekdb` (default), `mongo`, `oceanbase`.
-- **Auth**: phone+OTP and WeChat QR login; sessions held in MongoDB, enforced by a WebFilter.
+- **Auth**: phone sign-in with a one-time SMS code; sessions held in MongoDB, enforced by a WebFilter.
 
 ## Architecture
 
@@ -160,7 +160,7 @@ mvn spring-boot:run
 
 ### 6. Open the UI
 
-Visit `http://localhost:8080/chat.html` (sign in via OTP or WeChat QR first).
+Visit `http://localhost:8080/chat.html` (sign in via SMS code first).
 
 ### Container startup
 
