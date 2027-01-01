@@ -1,3 +1,4 @@
+# Template only. Use the digest-pinned artifact from the Docker workflow.
 # replicas=1 is the safe default. Shared runtime state (quota, A2A tasks, approvals,
 # SSE replay, signature nonces) is local by default; set AGENT_STATE_BACKEND=redis
 # and point REDIS_HOST at a Redis service before scaling out. Sandbox state is
@@ -25,7 +26,7 @@ spec:
         fsGroup: 10001
       containers:
         - name: agent-hub
-          image: ghcr.io/riemannchow/agent-hub:latest
+          image: ghcr.io/riemannchow/agent-hub@__IMAGE_DIGEST__
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

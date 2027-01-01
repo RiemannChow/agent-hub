@@ -378,3 +378,8 @@ The server stores the claim key, conversation ID and creation time in MongoDB
 restore and account deletion procedures, and plan archival before high volume.
 The service does not expire claims automatically. Downstream writes and billing
 still require their own idempotency guarantees.
+
+### Deploying a reviewed revision
+
+Use the [release runbook](k8s/README.md) and the Docker workflow's
+`deployment-<commit>` artifact. The checked-in deployment is a template.
