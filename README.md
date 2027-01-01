@@ -425,3 +425,6 @@ first. A connection outage defers initialization and backfill until a background
 retry can connect. Schema conflicts still fail startup when the database is
 reachable. Verify migration completion before routing customer requests.
 Reads and writes no longer perform schema changes.
+
+Use the [rollout decision record](doc/rollout.md) to interpret chat metrics,
+compare staging with the pilot and decide whether to expand the service.

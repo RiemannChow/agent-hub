@@ -8,6 +8,7 @@ import com.riemann.agent.auth.AuthenticatedUser;
 import com.riemann.agent.domain.AccessDeniedException;
 import com.riemann.agent.domain.AgentEvent;
 import com.riemann.agent.domain.ConversationId;
+import com.riemann.agent.infrastructure.metrics.ChatMetrics;
 import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -40,6 +41,7 @@ public class AgentChatController {
     private final ConversationEventBus eventBus;
     private final ApprovalService approvals;
     private final ModelHealthProbe probe;
+    private final ChatMetrics metrics;
 
     public AgentChatController(ConversationAppService appService, ConversationEventBus eventBus) {
         this(appService, eventBus, null, null);
@@ -52,12 +54,22 @@ public class AgentChatController {
         this(appService, eventBus, approvals, null);
     }
 
-    @org.springframework.beans.factory.annotation.Autowired
     public AgentChatController(
             ConversationAppService appService,
             ConversationEventBus eventBus,
             ApprovalService approvals,
             ModelHealthProbe probe) {
+        this(appService, eventBus, approvals, probe, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AgentChatController(
+            ConversationAppService appService,
+            ConversationEventBus eventBus,
+            ApprovalService approvals,
+            ModelHealthProbe probe,
+            ChatMetrics metrics) {
+        this.metrics = metrics;
         this.appService = appService;
         this.eventBus = eventBus;
         this.approvals = approvals;
@@ -227,7 +239,8 @@ public class AgentChatController {
                                 com.riemann.agent.infrastructure.context.AttachmentProcessor
                                         .ATTR_KEY,
                                 request.attachments());
-        return appService.chat(userId, request.message(), id, attributes);
+        Flux<AgentEvent> events = appService.chat(userId, request.message(), id, attributes);
+        return metrics == null ? events : metrics.observe(events);
     }
 
     /**
