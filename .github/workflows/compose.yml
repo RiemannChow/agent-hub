@@ -12,6 +12,7 @@ on:
       - docker-compose.yml
       - plugins/seekdb-init/**
       - plugins/neo4j/**
+      - src/main/java/com/riemann/agent/auth/Pilot*.java
       - .github/workflows/compose.yml
 
 permissions:
@@ -77,4 +78,28 @@ jobs:
             sleep 3
           done
           docker logs --tail 80 hub-smoke
+          exit 1
+
+      - name: Boot the invite-only catalog with offline provider endpoints
+        run: |
+          docker stop hub-smoke
+          docker run -d --network host --name pilot-smoke \
+            -e AGENT_PILOT_ENABLED=true -e AGENT_PILOT_PHONES=13800000000 \
+            -e AGENT_AUTH_SMS_MODE=http -e AGENT_SMS_GATEWAY_URL=http://127.0.0.1:1 \
+            -e AGENT_WECHAT_DEMO_CONFIRM=false -e AGENT_A2A_CLIENT_ENABLED=false \
+            -e AGENT_MODEL_API_KEY=unused -e AGENT_MODEL_BASE_URL=http://127.0.0.1:1 \
+            agent-hub:smoke
+          for attempt in {1..60}; do
+            if curl -fsS http://127.0.0.1:8080/actuator/health/readiness >/dev/null; then
+              curl -fsS http://127.0.0.1:8080/sign_in.html -o sign-in.html
+              grep -q 'id="phoneLogin"' sign-in.html
+              status=$(curl -sS -o /dev/null -w '%{http_code}' \
+                -H 'Content-Type: application/json' -d '{"phone":"13900000000"}' \
+                http://127.0.0.1:8080/api/auth/sms/send)
+              test "$status" = 403
+              exit 0
+            fi
+            sleep 3
+          done
+          docker logs --tail 80 pilot-smoke
           exit 1
