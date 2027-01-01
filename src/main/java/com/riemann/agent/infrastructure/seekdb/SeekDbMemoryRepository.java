@@ -28,7 +28,12 @@ import reactor.core.scheduler.Schedulers;
 @Profile("seekdb")
 public class SeekDbMemoryRepository implements MemoryRepository {
 
+    private static final org.slf4j.Logger log =
+            org.slf4j.LoggerFactory.getLogger(SeekDbMemoryRepository.class);
     private final JdbcTemplate jdbc;
+    private volatile boolean awaitingDatabase;
+    private final java.util.concurrent.atomic.AtomicBoolean retrying =
+            new java.util.concurrent.atomic.AtomicBoolean();
 
     public SeekDbMemoryRepository(JdbcTemplate jdbcTemplate) {
         this.jdbc = jdbcTemplate;
@@ -36,7 +41,28 @@ public class SeekDbMemoryRepository implements MemoryRepository {
 
     @jakarta.annotation.PostConstruct
     void migrateSchema() {
-        MemorySchemaV1.migrate(jdbc);
+        try {
+            MemorySchemaV1.migrate(jdbc);
+        } catch (org.springframework.jdbc.CannotGetJdbcConnectionException offline) {
+            awaitingDatabase = true;
+            log.warn("SeekDB is unavailable. Deferring memory schema initialization.");
+        }
+    }
+
+    /** Retry only a deferred startup, without blocking the scheduler or running DDL on reads. */
+    @org.springframework.scheduling.annotation.Scheduled(initialDelay = 60000, fixedDelay = 60000)
+    void retryDeferredMigration() {
+        if (!awaitingDatabase || !retrying.compareAndSet(false, true)) return;
+        resumeMigration()
+                .doFinally(signal -> retrying.set(false))
+                .subscribe(null, error -> log.warn("Deferred memory initialization failed", error));
+    }
+
+    Mono<Void> resumeMigration() {
+        return Mono.fromRunnable(() -> MemorySchemaV1.migrate(jdbc))
+                .subscribeOn(Schedulers.boundedElastic())
+                .doOnSuccess(ignored -> awaitingDatabase = false)
+                .then(Mono.defer(this::backfillNullEmbeddings));
     }
 
     @Override
@@ -177,6 +203,7 @@ public class SeekDbMemoryRepository implements MemoryRepository {
 
     @Override
     public Mono<Void> backfillNullEmbeddings() {
+        if (awaitingDatabase) return Mono.empty();
         return Mono.fromRunnable(
                         () -> {
                             // 先删除内容完全相同的多余行，避免回填 content_hash 触发唯一键冲突

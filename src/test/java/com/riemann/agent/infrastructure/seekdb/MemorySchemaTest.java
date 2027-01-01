@@ -46,4 +46,28 @@ class MemorySchemaTest {
         verify(jdbc, never()).execute(anyString());
         verify(jdbc, times(4)).query(anyString(), any(RowMapper.class), any(Object[].class));
     }
+
+    @Test
+    void deferAnUnavailableConnectionAndResumeOnce() {
+        when(jdbc.queryForList(contains("COLUMNS"), eq(String.class)))
+                .thenThrow(new org.springframework.jdbc.CannotGetJdbcConnectionException("offline"))
+                .thenReturn(List.of());
+        repository.migrateSchema();
+        StepVerifier.create(repository.backfillNullEmbeddings()).verifyComplete();
+        verify(jdbc, never()).execute(anyString());
+        StepVerifier.create(repository.resumeMigration()).verifyComplete();
+        repository.retryDeferredMigration();
+        verify(jdbc, times(2)).queryForList(contains("COLUMNS"), eq(String.class));
+        verify(jdbc).execute(contains("CREATE TABLE"));
+        verify(jdbc).update(contains("DELETE t1"));
+    }
+
+    @Test
+    void schemaErrorsAreNotTreatedAsAnOfflineDatabase() {
+        doThrow(new org.springframework.dao.DataIntegrityViolationException("invalid schema"))
+                .when(jdbc)
+                .execute(anyString());
+        org.assertj.core.api.Assertions.assertThatThrownBy(repository::migrateSchema)
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
 }
