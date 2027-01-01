@@ -161,7 +161,9 @@ jobs:
         run: node --test src/test/js/*.test.js
 
       - name: Test model preflight and evaluation outcomes
-        run: python3 .github/scripts/test_eval_preflight.py
+        run: |
+          python3 .github/scripts/test_eval_preflight.py
+          python3 .github/scripts/test_release_check.py
 
   # ===== 门禁 2：依赖漏洞扫描（OSV-Scanner，无需 API Key，基于 OSV 数据库） =====
   dependency-scan:
