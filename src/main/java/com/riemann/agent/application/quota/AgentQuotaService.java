@@ -23,6 +23,8 @@ public class AgentQuotaService {
 
     private static final Logger log = LoggerFactory.getLogger(AgentQuotaService.class);
 
+    private static final String SERVICE = "@service:all-users";
+
     private final AgentQuotaProperties props;
     private final QuotaState state;
 
@@ -49,6 +51,33 @@ public class AgentQuotaService {
                 state.acquire(
                         userId, props.getDailyTokenLimit(), props.getMaxConcurrentTurnsPerUser());
         check(result);
+        if (serviceEnabled()) {
+            try {
+                checkService(
+                        state.acquire(
+                                SERVICE,
+                                props.getServiceDailyTokens(),
+                                props.getServiceConcurrency()));
+            } catch (RuntimeException e) {
+                state.release(userId);
+                throw e;
+            }
+        }
+    }
+
+    private boolean serviceEnabled() {
+        return props.getServiceDailyTokens() > 0 || props.getServiceConcurrency() > 0;
+    }
+
+    private void checkService(int result) {
+        if (result == 1)
+            throw new QuotaExceededException(
+                    QuotaExceededException.Kind.DAILY_TOKENS,
+                    "The service has reached its daily usage limit. Please try again tomorrow.");
+        if (result == 2)
+            throw new QuotaExceededException(
+                    QuotaExceededException.Kind.CONCURRENCY,
+                    "The service is busy. Please try again later.");
     }
 
     public <T> Flux<T> withQuota(String userId, Supplier<Flux<T>> work) {
@@ -59,7 +88,15 @@ public class AgentQuotaService {
                 props.getMaxConcurrentTurnsPerUser(),
                 result -> {
                     check(result);
-                    return work.get();
+                    if (!serviceEnabled()) return work.get();
+                    return state.withSlot(
+                            SERVICE,
+                            props.getServiceDailyTokens(),
+                            props.getServiceConcurrency(),
+                            admitted -> {
+                                checkService(admitted);
+                                return work.get();
+                            });
                 });
     }
 
@@ -81,7 +118,11 @@ public class AgentQuotaService {
     /** Returns a concurrency permit. Safe to call more times than acquired. */
     public void release(String userId) {
         if (props.isEnabled()) {
-            state.release(userId);
+            try {
+                state.release(userId);
+            } finally {
+                if (serviceEnabled()) state.release(SERVICE);
+            }
         }
     }
 
@@ -91,6 +132,9 @@ public class AgentQuotaService {
             return;
         }
         long limit = props.getDailyTokenLimit();
+        if (props.getServiceDailyTokens() > 0) {
+            warnService(state.recordTokens(SERVICE, tokens, props.getServiceDailyTokens()), tokens);
+        }
         long before = limit > 0 ? state.tokensUsedToday(userId) : 0;
         long total = state.recordTokens(userId, tokens, limit);
         if (limit > 0 && total >= limit && before < limit) {
@@ -101,7 +145,13 @@ public class AgentQuotaService {
     public Mono<Void> recordTokensAsync(String userId, long tokens) {
         if (!props.isEnabled() || tokens <= 0) return Mono.empty();
         long limit = props.getDailyTokenLimit();
-        return state.recordTokensAsync(userId, tokens, limit)
+        Mono<Void> service =
+                props.getServiceDailyTokens() == 0
+                        ? Mono.empty()
+                        : state.recordTokensAsync(SERVICE, tokens, props.getServiceDailyTokens())
+                                .doOnNext(total -> warnService(total, tokens))
+                                .then();
+        return service.then(state.recordTokensAsync(userId, tokens, limit))
                 .doOnNext(
                         total -> {
                             if (limit > 0 && total >= limit && total - tokens < limit)
@@ -112,6 +162,16 @@ public class AgentQuotaService {
                                         limit);
                         })
                 .then();
+    }
+
+    private void warnService(long total, long delta) {
+        long limit = props.getServiceDailyTokens();
+        long warning = limit - limit / 5;
+        if (total >= limit && total - delta < limit) {
+            log.warn("Service daily token budget exhausted ({} / {})", total, limit);
+        } else if (total >= warning && total - delta < warning) {
+            log.warn("Service daily token budget at 80% ({} / {})", total, limit);
+        }
     }
 
     public long tokensUsedToday(String userId) {

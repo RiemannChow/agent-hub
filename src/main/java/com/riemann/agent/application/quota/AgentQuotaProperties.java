@@ -28,6 +28,28 @@ public class AgentQuotaProperties {
      */
     private long maxTokensPerTurn = 0L;
 
+    private long serviceDailyTokens;
+    private int serviceConcurrency;
+
+    public long getServiceDailyTokens() {
+        return serviceDailyTokens;
+    }
+
+    public void setServiceDailyTokens(long tokens) {
+        if (tokens < 0)
+            throw new IllegalArgumentException("service-daily-tokens must be nonnegative");
+        serviceDailyTokens = tokens;
+    }
+
+    public int getServiceConcurrency() {
+        return serviceConcurrency;
+    }
+
+    public void setServiceConcurrency(int max) {
+        if (max < 0) throw new IllegalArgumentException("service-concurrency must be nonnegative");
+        serviceConcurrency = max;
+    }
+
     public boolean isEnabled() {
         return enabled;
     }
